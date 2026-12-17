@@ -1,0 +1,8 @@
+{
+  "version": "empty-v1",
+  "horizon": 50,
+  "base": [],
+  "intervention": [
+    {"at": 0, "op": "shovel-shell", "row": 5, "col": 2}
+  ]
+}

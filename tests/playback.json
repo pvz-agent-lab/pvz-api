@@ -1,0 +1,1016 @@
+{
+  "seed": 27182818,
+  "prefix": [
+    {
+      "step": "p01",
+      "op": "advance",
+      "params": {
+        "ticks": 700
+      },
+      "tick": 701,
+      "trace_sha256": "1c9b9e05633f5a067be576459fa6ec3d0496c1d5293e09b68531a756f52d7fa4"
+    },
+    {
+      "step": "p03",
+      "op": "advance",
+      "params": {
+        "ticks": 580
+      },
+      "tick": 1281,
+      "trace_sha256": "ef87590094ba83b706d76e42344488cfa48cb902a2f99672350e2d0e3f678474"
+    },
+    {
+      "step": "p06",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 1,
+        "slot": 1
+      },
+      "tick": 1281,
+      "trace_sha256": "cb896c7f96d1656bd672788a67babf578f6457e34664e6f72a6fb4391f2944e3"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1331,
+      "trace_sha256": "d84dac8ac7b5ebe087b2f998ac7a047916254b75f911a46aec147faf27df858d"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1381,
+      "trace_sha256": "36f49daed7ed9e35d18a04276913c94437170fc992a1d1896807b37369c7b910"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1431,
+      "trace_sha256": "bb1d4c0f42109301fcd8c091f8e9e646c99209c7b088668889eeebc10fca96d9"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1481,
+      "trace_sha256": "b81f6f8721b9e7825990521bca51d9a74590389b251176f697c210f40ca0d8e5"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1531,
+      "trace_sha256": "9065d322baccfc335a0934122098fc449091b774ff1ed9f9e5ae6ec1e740c85b"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1581,
+      "trace_sha256": "287e69bd8ab25e94762d1f039d016dc8c75e79f96d63013df5d74369d1115fda"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1631,
+      "trace_sha256": "7b67e7adf4c48bc8398b3cf3354ce05a95e9050e7954080a2eb4dfe7d944dde8"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1681,
+      "trace_sha256": "f44c209f7edcfaad3c53a562260b380766c2795f9d3f868571380746d6ef6e60"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1731,
+      "trace_sha256": "3527b6c52d11d8ae01690af366663f2778f88f90aad082f112a2b5c0418fc996"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1781,
+      "trace_sha256": "57fbfa569f780fd8ac43695d781e0d8ff9c173af968ffd3663fdb748a0854c2f"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1831,
+      "trace_sha256": "6a01a493dc9783feac330b1cd3318db62ab71b511d61e4c6efe77bd70b25cfbb"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1881,
+      "trace_sha256": "271df651cdcf3fb6d2d495c6f17c00bcd035447a84081746397cdb4cf486a4a4"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1931,
+      "trace_sha256": "3cf24c5aa342c417985499f59df5a5ccb05b9143e8898ffe14a0df39e33d3dc6"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 1981,
+      "trace_sha256": "d4c3b3826bc3fe0d760c05e67f8b7f03989f894b71a6662cacb591a745f7c6d3"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2031,
+      "trace_sha256": "48b3f373be31aa1d93a95aaec9bbd88a6631d98c0aaced7feaf2cabff7861614"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2081,
+      "trace_sha256": "62e35481d51ce991c583630ecac71660c80c6cf6a4b465d99d6c2c26d8e7a162"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2131,
+      "trace_sha256": "782a6e26ec3d002147dfac8e3042f0f906379f758b98d47ee02ef133049f2072"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2181,
+      "trace_sha256": "b28a28bb4f51b02d748dcfe86925e1f79512557fec4c0e6312dfb7d9555fdf8e"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2231,
+      "trace_sha256": "738693f8b9bbd5744b3f73bca1d87b6a054c067c9e5f50d8cef9236f85c07be7"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2281,
+      "trace_sha256": "9d3cf1895d6aa95b7519889146c27850cbd4d375a96ea83a54b790fbedd7dea8"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2331,
+      "trace_sha256": "dc9dd00bdb4f92494d4a54dcc1c10429979aed94d3b599def04c1395ba68d3cc"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2381,
+      "trace_sha256": "6664fee1c9078540ec81e6c5d2eb3ebaf7018ce0b8bbb79a97309a83abb461f3"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2431,
+      "trace_sha256": "4e914d5eb1821dad1e76cce2c211a9ba8e8754024e903bcac840c68d7d92d28c"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2481,
+      "trace_sha256": "b1b96304b80d18f6b717a995687f91d0692ca9003c3022c9954907dc6b3ce6f3"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2531,
+      "trace_sha256": "e87203f400faa404ef1759f570c6feb416373415ab506b13a893102c753fc368"
+    },
+    {
+      "step": "p06",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 2581,
+      "trace_sha256": "daabdf9f79941d5938e49f6ef00356a2795b30f0c322ae3580e626898e2c88ef"
+    },
+    {
+      "step": "p08",
+      "op": "advance",
+      "params": {
+        "ticks": 160
+      },
+      "tick": 2741,
+      "trace_sha256": "ec96af3977bc50109e4e6c55bbe876336abb19442bd3e55ff21bd552edca6109"
+    },
+    {
+      "step": "p10",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 6,
+        "slot": 5
+      },
+      "tick": 2741,
+      "trace_sha256": "d89d4b2844304328459cbfb82db0af81351a6e9621af3752df2bec8bc4af49d0"
+    },
+    {
+      "step": "p11",
+      "op": "advance",
+      "params": {
+        "ticks": 210
+      },
+      "tick": 2951,
+      "trace_sha256": "96634a1ecdb7a6ee18679ca4c618a08ace68d7d55399e4c59a8d3afa3d1fdfa4"
+    },
+    {
+      "step": "p14",
+      "op": "advance",
+      "params": {
+        "ticks": 550
+      },
+      "tick": 3501,
+      "trace_sha256": "2918b4a90f96c232ff7e495c8370b4d54c961579a2173b5b221231264daea96a"
+    },
+    {
+      "step": "p18",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 5,
+        "slot": 4
+      },
+      "tick": 3501,
+      "trace_sha256": "cbda25181e2a88ed41f0ab0307c5aa1a8b6400e1210d927fa33e5ed02e8cac6d"
+    },
+    {
+      "step": "p19",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 1,
+        "slot": 10
+      },
+      "tick": 3501,
+      "trace_sha256": "646c8a4f48623c34c57b263e4f4fa444dc69d7c0c859af36a4bc5e4e506ea196"
+    },
+    {
+      "step": "p20",
+      "op": "advance",
+      "params": {
+        "ticks": 490
+      },
+      "tick": 3991,
+      "trace_sha256": "9ff8ff29997fd9deb7304c28b3b282b81e4aec7ae70010593e7d97f763f910a2"
+    },
+    {
+      "step": "p21",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 1,
+        "slot": 9
+      },
+      "tick": 3991,
+      "trace_sha256": "446695a4fbc1d269acdff58e8d6fa976608524d9bf19d7e1a443ee18de2aa66b"
+    },
+    {
+      "step": "p22",
+      "op": "advance",
+      "params": {
+        "ticks": 280
+      },
+      "tick": 4271,
+      "trace_sha256": "e85c41f2596b83a4b0d24c3bcad2db66c6f348649dcfce395b16d7318de6a9fd"
+    },
+    {
+      "step": "p26",
+      "op": "advance",
+      "params": {
+        "ticks": 160
+      },
+      "tick": 4431,
+      "trace_sha256": "d5d012de661f33bc0fc9a5a8a4f06a71b09e985a8634a16b59bd1e3645bf6337"
+    },
+    {
+      "step": "p27",
+      "op": "commit.plant",
+      "params": {
+        "col": 5,
+        "row": 4,
+        "slot": 7
+      },
+      "tick": 4431,
+      "trace_sha256": "28c470e34887da358b9b4b6ba9941c90e75d34991fe921b2b9a61f5970181ff9"
+    },
+    {
+      "step": "p28",
+      "op": "commit.plant",
+      "params": {
+        "col": 5,
+        "row": 4,
+        "slot": 3
+      },
+      "tick": 4431,
+      "trace_sha256": "71fdad62484f899575a5f11abd42fb9d0b9e194e331394d935af00af9f47d232"
+    },
+    {
+      "step": "p29",
+      "op": "advance",
+      "params": {
+        "ticks": 265
+      },
+      "tick": 4696,
+      "trace_sha256": "418c79bb9cd64f1fbe3717c29f68badbc5d16927a146491ee0488984b496fa7b"
+    }
+  ],
+  "loss": [
+    {
+      "step": "p31",
+      "op": "advance",
+      "params": {
+        "ticks": 360
+      },
+      "tick": 5056,
+      "trace_sha256": "30aab30390daaeba2893a0efd7737438c43e94590bcb17a933748637831be48c"
+    },
+    {
+      "step": "p34",
+      "op": "commit.plant",
+      "params": {
+        "col": 1,
+        "row": 1,
+        "slot": 8
+      },
+      "tick": 5056,
+      "trace_sha256": "745d6de4a2e5357ceff6e5a19079fae3fecfbef2890fe55bd49cfdf9230f790a"
+    },
+    {
+      "step": "p35",
+      "op": "advance",
+      "params": {
+        "ticks": 250
+      },
+      "tick": 5306,
+      "trace_sha256": "6f9b23bba41eb8cc398b397892b98676afe6de828caa3ac5fe2d0a2c07332f88"
+    },
+    {
+      "step": "p39",
+      "op": "advance",
+      "params": {
+        "ticks": 130
+      },
+      "tick": 5436,
+      "trace_sha256": "4ed94e817b9de98b173211b25dd6fcf64e7f72a516ef0649216e4d472ad05365"
+    },
+    {
+      "step": "p41",
+      "op": "advance",
+      "params": {
+        "ticks": 490
+      },
+      "tick": 5926,
+      "trace_sha256": "7ca73d3da8051d0477d55f524e4bf0e82ade85ba067209ffaee691da225a352c"
+    },
+    {
+      "step": "p44",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 1,
+        "slot": 8
+      },
+      "tick": 5926,
+      "trace_sha256": "426e6ce0dab844fcc1b6f6f60a714d25314557f896338b6637b60788da77ef98"
+    },
+    {
+      "step": "p45",
+      "op": "advance",
+      "params": {
+        "ticks": 360
+      },
+      "tick": 6286,
+      "trace_sha256": "7c26612729b72b9e93df5ebea45620e2718bf7f7b92d180e2c752be714e00afc"
+    },
+    {
+      "step": "p46",
+      "op": "commit.plant",
+      "params": {
+        "col": 2,
+        "row": 6,
+        "slot": 1
+      },
+      "tick": 6286,
+      "trace_sha256": "f211c063fb7ca88443a0b1bb03f2c07e8a1ad8291177ae82f7e0bb5734a9b786"
+    },
+    {
+      "step": "p47",
+      "op": "advance",
+      "params": {
+        "ticks": 221
+      },
+      "tick": 6507,
+      "trace_sha256": "2d9e07cfb533023ed68cc98625814d2f9ae3dc1e3f0fc14ef8259794fef271d7"
+    },
+    {
+      "step": "p49",
+      "op": "commit.plant",
+      "params": {
+        "col": 1,
+        "row": 1,
+        "slot": 10
+      },
+      "tick": 6507,
+      "trace_sha256": "16bbef16afef7c21fc70695c67643a284e8bf7b958070425513adf329eeaccce"
+    },
+    {
+      "step": "p50",
+      "op": "commit.plant",
+      "params": {
+        "col": 1,
+        "row": 6,
+        "slot": 9
+      },
+      "tick": 6507,
+      "trace_sha256": "ffe98e7dc6e02bf366f533c62739099e4d8b13a8b4f7662da277c775e640e71c"
+    },
+    {
+      "step": "p53",
+      "op": "advance",
+      "params": {
+        "ticks": 230
+      },
+      "tick": 6737,
+      "trace_sha256": "556af8c080c7d98a55d012dfe61478308d277d6d1dceb718256753fb1499914d"
+    },
+    {
+      "step": "p55",
+      "op": "advance",
+      "params": {
+        "ticks": 500
+      },
+      "tick": 7237,
+      "trace_sha256": "2e4631b36c1ded71068e72740c6fd0ada1986829977945f534b0b1e423e842d7"
+    }
+  ],
+  "wave5": [
+    {
+      "step": "q05",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 6,
+        "slot": 2
+      },
+      "tick": 4696,
+      "trace_sha256": "423413c32f2910f4d124ddf283da0b829e9a4a44f4b8f8e0254a0c3670d9cfd1"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 4796,
+      "trace_sha256": "c45cd2d6f1176e2b8478ba30fd7bbe31eaf0ca88d81d7debd02e723e47d46fc0"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 4896,
+      "trace_sha256": "d5658e9c84cb91a3e4cc5d3a31ab2ba759b14dd75bfbacec9a4640de2084ab75"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 4996,
+      "trace_sha256": "f798a4d0eb1d58e496fbf3d5011ffe4df4587a4074e5c2bfc9e352b7ba9f2ccb"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5096,
+      "trace_sha256": "92a3064f4b7a7685d03499939b4aa1abedc6bfdcc8263626b8ed93d5448ac4dc"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5196,
+      "trace_sha256": "f57ef609e837e168416d9047665492367ca4a83fe34795e1841903761310e100"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5296,
+      "trace_sha256": "0c91132991e19d9b6a13df2eeef62dcf0bda61b8269ed2e247b6b3814effe560"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5396,
+      "trace_sha256": "d124697bfb057910baab7c0d8e814120164f980c1db58868ff4b061813fde519"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5496,
+      "trace_sha256": "137a1d43334ad6bfe2f6d1367aa3f3bc067a1edb9bca6e0c200925db931aecb3"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5596,
+      "trace_sha256": "ef67d0213fd0452a66578169fca0ae8bc7b5b1be1151e655c24c8e47e539d909"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5696,
+      "trace_sha256": "1c27b3f9babc3255e38be62acd1a682531795194ac5df303e5ebce47b6e92eb3"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 5796,
+      "trace_sha256": "78d81ca9813c07e2dee2eff59f036dd32130b0cdf6be2d6b4fd1025bab1afd73"
+    },
+    {
+      "step": "q05",
+      "op": "advance",
+      "params": {
+        "ticks": 80
+      },
+      "tick": 5876,
+      "trace_sha256": "4634daf175d0f05ed70a953d183175988d1c50cdfe3e0aee63708bf985f4d8d5"
+    },
+    {
+      "step": "q07",
+      "op": "advance",
+      "params": {
+        "ticks": 500
+      },
+      "tick": 6376,
+      "trace_sha256": "ac003c521a3cc1b830263564126243681266c9817d0b3322d24c18b23f4ef049"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 6476,
+      "trace_sha256": "d1beef4be75e6d71e799f09bcdb7e3b79d4f8d840fc57ebb251054a008de852a"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 6576,
+      "trace_sha256": "34f20b9640820e93ae09e5c63351bb3824a8614afd0471f74bce6adb67ba6410"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 6676,
+      "trace_sha256": "ccfd4b98e74393ad15eb9eb48b1d611422e1e477828bd1e40bf4145930588b40"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 6776,
+      "trace_sha256": "e294fa5a4efa3977ba38800937f77a62fdcddd1ff3cab5f25643fdb802be4192"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 6876,
+      "trace_sha256": "8c0649ed36c980f123173164ad7bef65ff5c59e61e38670391e279b563712c3b"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 6976,
+      "trace_sha256": "8d0ae38a97030910b83fc539e187715ed7ecee8858d43f6ea2c9be1310a09cfb"
+    },
+    {
+      "step": "q10",
+      "op": "commit.plant",
+      "params": {
+        "col": 2,
+        "row": 6,
+        "slot": 1
+      },
+      "tick": 6976,
+      "trace_sha256": "98f37309059192a6fd1c4658c8f7a54dacb8f0b8aa4aba38d4821f05383d589c"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7076,
+      "trace_sha256": "5a3e95bee8256d351cb47884c97daa5464f0814ed61df98f4d8fc057adb5319e"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7176,
+      "trace_sha256": "acd26d27b50f65b97af12304c150d223851f3c646898d98a259ec856136dab87"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7276,
+      "trace_sha256": "a48df36932d0d9cf79b7e782934ba3d6ac9aa6009c69c9330a6338b5fb9e72f7"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7376,
+      "trace_sha256": "d0d020615a853ce2ee228f4d51ac2faee423d14f9ad942eeea6700daea7b872d"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7476,
+      "trace_sha256": "c1edf2057207128332a20fd01322ab0221fcf5deee6620fbdf3e5c3f4cb6d8ef"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7576,
+      "trace_sha256": "be8a7c215967b70c3e20aced56c08fa398d26c0f01b951e32bfe9ae2cbeca62f"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 100
+      },
+      "tick": 7676,
+      "trace_sha256": "e92d363521bd80da1d8ac292d9d3ffbc2ae162a0f323b4234db16a807ed3e4fc"
+    },
+    {
+      "step": "q10",
+      "op": "advance",
+      "params": {
+        "ticks": 20
+      },
+      "tick": 7696,
+      "trace_sha256": "f434f284f548308d7284a57b5801ae677dd11240c458efb0be063f20061d95c8"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 7746,
+      "trace_sha256": "dad649d2121be69d7c02df33555211a4001f67396b487e0b65cbf7e262dd5198"
+    },
+    {
+      "step": "q13",
+      "op": "commit.plant",
+      "params": {
+        "col": 4,
+        "row": 1,
+        "slot": 5
+      },
+      "tick": 7746,
+      "trace_sha256": "1866dacfb0c33ec6c938385a897b030dd05627c5583a69949035e8776bcee8ef"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 10
+      },
+      "tick": 7756,
+      "trace_sha256": "d0ef4df58f68f81d851bef431e4dda1906a0af778b63ca209cbe3408979b25a0"
+    },
+    {
+      "step": "q13",
+      "op": "commit.plant",
+      "params": {
+        "col": 2,
+        "row": 6,
+        "slot": 10
+      },
+      "tick": 7756,
+      "trace_sha256": "f83b72fd5ccb158f74d80383e7b499232fafc4a8a9bcf29de886ada35394cb6b"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 40
+      },
+      "tick": 7796,
+      "trace_sha256": "c08048629d8a939d0510900529721126c12e216ff42ad0292abdaf3472fccdc3"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 7846,
+      "trace_sha256": "982c24dafe446c36d2aeaf99dfb17e6d02b2b4d04928aabd153985571053e0b7"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 7896,
+      "trace_sha256": "3a241752da09dd4155dfd442c41df5ad07b811d0135ebd68ed0c358d681a7b91"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 7946,
+      "trace_sha256": "f3cfb30f04eeb5826c9f197953128c375e09e9221ea9e6d482984764c4cf7836"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 7996,
+      "trace_sha256": "d146b30897dd52f5aff280ecca5fe5c2bcd007960acf8031d5d8808201ebfa6f"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 8046,
+      "trace_sha256": "c9062023d7236a6c2766bfa7079a6ca0ada2ce687efd4e9667c27c2b060bf26f"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 8096,
+      "trace_sha256": "a881583b7e3f01b1d4cecae6b0817703906a5f5f1f061b93584a1f48ff543516"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 8146,
+      "trace_sha256": "571a310e297a2e04a2dfd960b1a564e91d5c859483c8c7cf72a166527968d660"
+    },
+    {
+      "step": "q13",
+      "op": "advance",
+      "params": {
+        "ticks": 50
+      },
+      "tick": 8196,
+      "trace_sha256": "126e75b10cb24111bea7f51a6ebd9ffc94ed0931648cfaff46ac90619734eaf3"
+    },
+    {
+      "step": "q15",
+      "op": "commit.plant",
+      "params": {
+        "col": 1,
+        "row": 1,
+        "slot": 8
+      },
+      "tick": 8196,
+      "trace_sha256": "2ea8161f6160ceb7912a9646d1ddad3d38e06b9bae1f0f00bfa176138a9ad0c9"
+    },
+    {
+      "step": "q16",
+      "op": "advance",
+      "params": {
+        "ticks": 310
+      },
+      "tick": 8506,
+      "trace_sha256": "056d9b5b4d37e21a42edcc9f6f285c8ce8901059a2522952d05b7165353b41e2"
+    },
+    {
+      "step": "q19",
+      "op": "commit.plant",
+      "params": {
+        "col": 4,
+        "row": 5,
+        "slot": 4
+      },
+      "tick": 8506,
+      "trace_sha256": "0b9dff17154c89d0ac0e1dcfce30ab71d245ca8ca304c2b2db3871b686fa7877"
+    },
+    {
+      "step": "q20",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 2,
+        "slot": 9
+      },
+      "tick": 8506,
+      "trace_sha256": "7df5ad763c135cb99f3ff42749dd4a9540c7c26afd3cc707b022ed78a8de4ffa"
+    },
+    {
+      "step": "q21",
+      "op": "advance",
+      "params": {
+        "ticks": 600
+      },
+      "tick": 9106,
+      "trace_sha256": "32c20782d05aaf6507f73dd1c9b7ad7fb24a987b63e26d83080eab07d411df9e"
+    },
+    {
+      "step": "q24",
+      "op": "commit.plant",
+      "params": {
+        "col": 3,
+        "row": 2,
+        "slot": 8
+      },
+      "tick": 9106,
+      "trace_sha256": "e4135450c60979b6a12315a05ffbf26b9f61052b803b900286b17cbc545ba840"
+    },
+    {
+      "step": "q25",
+      "op": "advance",
+      "params": {
+        "ticks": 330
+      },
+      "tick": 9436,
+      "trace_sha256": "c2b2da3f712534199b66dd066d215842fb3a0a62a9560f61c26bf3a1e05ba785"
+    },
+    {
+      "step": "q26",
+      "op": "commit.plant",
+      "params": {
+        "col": 4,
+        "row": 3,
+        "slot": 7
+      },
+      "tick": 9436,
+      "trace_sha256": "5c8c792d872be10d24e313a898376f39206959e44a48bb50e325e0022527af5a"
+    },
+    {
+      "step": "q27",
+      "op": "commit.plant",
+      "params": {
+        "col": 4,
+        "row": 3,
+        "slot": 3
+      },
+      "tick": 9436,
+      "trace_sha256": "401aeaada838ca322eef918defd57fe3c63f028764546baa8c7fee49249eb86f"
+    },
+    {
+      "step": "q28",
+      "op": "advance",
+      "params": {
+        "ticks": 360
+      },
+      "tick": 9796,
+      "trace_sha256": "838eb6828b715a215d241c351800e50db5b0dff090d2207fcee4ea3e02772f35"
+    }
+  ]
+}
