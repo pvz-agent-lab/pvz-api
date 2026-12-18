@@ -1,4 +1,4 @@
-"""Private Linux UDS daemon. Serve persistent connections and short CLI calls."""
+"""Private Linux UDS daemon. Reconnect to an independent worker before serving clients."""
 import fcntl
 import os
 from pathlib import Path
@@ -44,9 +44,10 @@ def serve(socket_path,state,archive,avz,image):
             if not stat.S_ISSOCK(path.lstat().st_mode):
                 raise ValueError('socket path occupied by a regular file')
             path.unlink()
+        backend=Backend(factory,state/'journal.sqlite')
         with Server(str(path),Handler) as server:
             try:
-                server.backend=Backend(factory,state/'journal.sqlite')
+                server.backend=backend
                 def stop(*_):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                 signal.signal(signal.SIGTERM,stop)

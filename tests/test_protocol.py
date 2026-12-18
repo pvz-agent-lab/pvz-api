@@ -21,16 +21,46 @@ class Transport:
         self.folder=folder
         self.name='protocol-test'
         self.calls=0
-        row=dict(event='observe',n=0,tick=1,sun=100,wave=1,refresh=100,
+        row=dict(event='observe',n=0,tick=1,ui=3,sun=100,wave=1,refresh=100,
                  cards=[],plants=[],zombies=[],mt='internal')
         self.first=({'seq':0,'code':'ok','blocked':False,'generation':1,'version':0,
                      'state_hash':snapshot_hash(row),'trace':'000000.jsonl.gz',
                      'trace_sha256':'bad','frames':1},row)
+        self.seq=0
+        self.last='root'
+        self.completed=False
+        self.has_reply=False
+
+    def __call__(self,sid,seed):
+        return self
+
+    def identity(self):
+        return dict(seq=self.seq,last_request=self.last,instance_id='test')
+
+    def attach(self,sid,expected):
+        self.seq,self.last=expected['seq'],expected['last_request']
+        return self
+
+    def inspect(self):
+        ticks=10 if self.completed else 0
+        status=dict(seq=int(self.completed),last_request='write' if self.completed else 'root',
+                    generation=1,version=ticks,branch='b0',blocked=False,handles=[])
+        return status,dict(self.first[1],tick=1+ticks)
+
+    def recover_reply(self,seq,rid):
+        if self.has_reply:
+            self.seq,self.last=seq,rid
+            _,row=self.inspect()
+            return dict(self.first[0],seq=seq,request_id=rid,version=10,executed_ticks=10,
+                        state_hash=snapshot_hash(row)),row
+
+    def acknowledge(self):
+        pass
 
     def alive(self):
         return True
 
-    def call(self,*args):
+    def call(self,*args,**kwargs):
         self.calls+=1
         raise TimeoutError('in-flight operation')
 
@@ -46,7 +76,7 @@ class TestProtocol(unittest.TestCase):
         self.transport=Transport(self.path)
         self.now=0
         self.db=self.path/'status.sqlite'
-        self.owner=Backend(lambda *_:self.transport,self.db,clock=lambda:self.now)
+        self.owner=Backend(self.transport,self.db,clock=lambda:self.now)
         self.addCleanup(lambda:self.owner.shutdown())
         self.root=self.owner.dispatch(dict(protocol=VERSION,request_id='create',op='session.create',
                                            params={'seed':1}))
@@ -86,6 +116,62 @@ class TestProtocol(unittest.TestCase):
         self.owner=Backend(None,self.db)
         self.assertEqual(self.owner.journal.get('write')[1],'unknown')
         self.assertEqual(self.transport.calls,0)
+
+    def restart(self):
+        self.owner.shutdown()
+        self.owner=Backend(self.transport,self.db,clock=lambda:self.now)
+
+    def test_restart_before_publish_never_sends_intent(self):
+        self.owner.journal.begin(self.msg(),self.root['session_id'])
+        self.restart()
+        self.assertEqual(self.owner.journal.get('write')[1],'unknown')
+        self.assertTrue(self.owner.dispatch(self.msg())['unknown'])
+        self.assertEqual(self.owner.dispatch(self.msg(rid='next'))['error'],'lease_required')
+        cached=self.owner.dispatch(dict(protocol=VERSION,request_id='create',op='session.create',
+                                        params={'seed':1}))
+        self.assertNotIn('lease',cached)
+        self.assertTrue(cached['lease_revoked'])
+        self.assertEqual(self.owner.session.info()['at'],self.root['at'])
+        self.assertIsNone(self.owner.journal.active()[1])
+        self.assertEqual(self.transport.calls,0)
+
+    def test_missing_then_late_reply_is_reconciled_once(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(self.owner.dispatch(self.msg())['unknown'])
+        self.transport.completed=True
+        self.restart()
+        self.assertEqual(self.owner.journal.get('write')[1],'unknown')
+        self.assertTrue(self.owner.session.info()['blocked'])
+        acquire=self.msg('lease.acquire','new',params={})
+        del acquire['lease']
+        lease=self.owner.dispatch(acquire)['lease']
+        self.assertEqual(self.owner.dispatch(self.msg(rid='other',lease=lease))['error'],'worker_blocked')
+        self.transport.has_reply=True
+        self.restart()
+        self.assertEqual(self.owner.journal.get('write')[1],'succeeded')
+        self.assertEqual(self.owner.session.info()['at'],'1:11:10')
+        self.assertFalse(self.owner.session.info()['lease_active'])
+        self.assertIsNone(self.owner.journal.active()[1])
+        self.restart()
+        self.assertEqual(self.transport.calls,1)
+        self.assertEqual(len((self.path/'events.jsonl').read_text().splitlines()),2)
+
+    def test_interrupted_journal_commit_replaces_only_the_tail(self):
+        self.owner.journal.begin(self.msg(),self.root['session_id'])
+        self.owner.session.log.write('{"uncommitted":')
+        self.transport.completed=self.transport.has_reply=True
+        self.restart()
+        events=[json.loads(line) for line in (self.path/'events.jsonl').read_text().splitlines()]
+        self.assertEqual([e['request_id'] for e in events],['create','write'])
+        self.assertEqual(self.transport.calls,0)
+
+    def test_mismatched_branch_checkpoint_or_state_rejected(self):
+        status,row=self.transport.inspect()
+        for key,value in [('branch','b1'),('handles',[1]),('version',4),('last_request','other')]:
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                self.owner.session.verify({**status,key:value},row)
+        with self.assertRaises(ValueError):
+            self.owner.session.verify(status,dict(row,sun=125))
 
     def test_bad_boundary_and_invalid_ticks(self):
         for value,error in [('2:1:0','stale_generation'),('1:1:1','stale_observation'),

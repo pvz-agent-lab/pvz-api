@@ -1,6 +1,6 @@
 # pvz-control · CLI 与可执行基准策略
 
-LLM 用 `./pvz`，Python 程序用 `pvz_control.Client`。二者连接同一个 Linux Daemon。每个 Daemon 同时管理一个独立的 Wine 测试实例。CLI 退出不会终止游戏。空闲时停在战斗边界，只有显式命令推进。
+LLM 用 `./pvz`，Python 程序用 `pvz_control.Client`。二者连接同一个 Linux Daemon。每个状态目录同时管理一个独立的 Wine 测试实例。CLI 退出、租约到期或 Daemon 停止都会保留在线游戏。worker 完成已接收的有界命令后就停在战斗或终局边界。**用 `session close` 结束游戏并释放资源。**
 
 ## 启动
 
@@ -8,13 +8,13 @@ LLM 用 `./pvz`，Python 程序用 `pvz_control.Client`。二者连接同一个 
 
 ```bash
 git clone --single-branch -b feat/live-checkpoints https://github.com/pvz-agent-lab/avz.git ../avz
-git -C ../avz checkout --detach c49e5211b9a2c2be15dba529ea2536bf0b0f1297
+git -C ../avz checkout --detach 7bc85df66fd14892619dd99ef42dfa3249e7c2b1
 docker build -t liangyi:local - < Dockerfile
 export GAME_ZIP=/path/to/Plants_vs._Zombies_1.0.0.1051_EN.zip
 ./pvz daemon --game "$GAME_ZIP" --state "$PWD/runs/manual"
 ```
 
-首次自动编译，标准错误出现 `pvz-control ready` 时即可调用。默认 socket 位于 `/tmp/pvz-<uid>/control.sock`，可用环境变量 `PVZ_SOCKET` 指向私有 Linux 目录。关闭 Daemon 用 Ctrl+C。关闭前先结束不用的 session。每个新 session 创建临时用户档、独立 WINEPREFIX 和禁网容器，游戏包只读挂载。
+标准错误出现 `pvz-control ready` 时即可调用。默认 socket 位于 `/tmp/pvz-<uid>/control.sock`，可用环境变量 `PVZ_SOCKET` 指向私有 Linux 目录。Ctrl+C 停止 Daemon。首次创建 session 时自动编译，每局使用临时用户档、独立 WINEPREFIX 和禁网容器，游戏包只读挂载。上面固定的 AvZ 提供新的在线通道，旧版心跳 worker 需在升级前显式结束。
 
 在另一个同用户 WSL 终端进入同一目录，以下命令创建专用副本，按程序读取每次返回的边界和租约。若已有活动会话，创建会失败。
 
@@ -33,6 +33,24 @@ echo "$result"
 ```
 
 目标 ID 取自这套起点。其他起点先用 `observe` 查父状态，或省略 `--target` 只看整体结果。`examples/shovel-shell.json` 演示单独铲 5-2 南瓜。额外干预不会隐式补回。
+
+## Daemon 重启后接回原局
+
+用同一 Linux 用户、同一个 Docker Engine、原来的 `--state` 目录重启上面的 Daemon。可以更换客户端 socket 路径。不要再调用 `session create`。先用 `./pvz session list` 找回会话。下面的示例沿用前面的 `field` 函数，假定只有一局且上次没有未确认的写入。
+
+```bash
+export PVZ_SESSION=$(./pvz session list | python3 -c 'import json,sys; print(json.load(sys.stdin)["sessions"][0]["session_id"])')
+./pvz branch list
+./pvz checkpoint list
+at=$(./pvz observe | field at)
+export PVZ_LEASE=$(./pvz lease acquire --at "$at" | field lease)
+# 使用新租约继续，或在不再需要这局时显式关闭
+./pvz session close --at "$at"
+```
+
+重新接入本身不换代，之前的写租约全部撤销。Daemon 先核对容器、进程实例、活动分支、代次、tick、版本、摘要和检查点句柄，再开始服务。SDK 用 `Client().request("session.list")` 找回会话，重新读取 `observe` 并申请租约。游戏、容器、私有通道和 `--state` 都要保留。停止 Daemon 后仍占用内存和容器资源。
+
+如果断线发生在写入期间，先用 `./pvz request show ID` 或 `sdk.query(ID)` 查原请求。Daemon 只核对已经完成的原生回执，不会重发动作。无法确认时保留 `unknown`，不要换 ID 猜测重试。若游戏已经前进却缺少回执，普通写入和 checkout 都会被阻止。重新拿到租约仅允许显式关闭该局。`compare` 和 `policy run` 仍需调用者处理多步执行的中断。
 
 ## 交接与回执
 
@@ -90,16 +108,17 @@ with Client() as sdk:
 
 ```bash
 python3 -B -m unittest discover -s tests -v
+python3 -B tests/reconnect.py "$GAME_ZIP" runs/daemon-restart
 python3 -B tests/loss_restore.py "$GAME_ZIP" runs/defeat-check
 (cd ../avz && python3 -B tests/branch/run.py "$GAME_ZIP" build/cross09 --seed 1773310299 --prefix 1100 --horizon 2700 --base ice-doom-v2)
 python3 -B tests/live.py "$GAME_ZIP" runs/another-check
 python3 -B tests/audit.py runs/another-check
 ```
 
-在线验收需新目录，默认对照 `../avz/build/cross09`。`tests/audit.py` 可在本机或证据包中离线核对当前记录，原 P0 对照数由在线验收产生。[独立副本离线查询](tactics/README.md) 使用相同的对照材料。
+在线验收需新目录。`tests/reconnect.py` 正常停机与强制退出各等待 95 秒，另测动作执行后回执未交付、推进中断线、离线期间判负、原检查点恢复和资源释放。`restart.json` 记录本地身份与检查点，`summary.json` 给出核对 SQLite、事件和轨迹后的脱敏摘要。`tests/live.py` 默认对照 `../avz/build/cross09`。`tests/audit.py` 可在本机或证据包中离线核对当前记录，原 P0 对照数由在线验收产生。[独立副本离线查询](tactics/README.md) 使用相同的对照材料。
 
 另有两条真实 LLM 实操路线。使用同一用户的空闲 Daemon，分别运行 `python3 -B tests/playback.py wave5.json` 和 `python3 -B tests/playback.py loss.json --route loss`。它们创建独立新局，仅执行选中的动作与推进，逐段比对全部边界的哈希，随后关闭新局。
 
 ## 已知范围
 
-当前是一套 EN 1051 雾夜两仪战斗测试夹具。公开协议采用私有 UDS、4 字节小端长度与 UTF-8 JSON。Daemon 到游戏线程暂用隔离目录原子发布文件，保留完整状态投影及回执。每条原生请求对应一份 gzip 记录。请求关联见 `sessions/<id>/events.jsonl`。`record project ID --target N` 可在活动会话中校验并投影指定请求。SQLite 日志可跨 Daemon 重启查询，活动游戏与快照不跨重启恢复。未实现多会话并行、异步任务、自动清理历史或完整轨迹封存。状态目录包含内部证据和请求信息，按私有数据保存。
+当前是一套 EN 1051 雾夜两仪战斗测试夹具。公开协议采用私有 UDS、4 字节小端长度与 UTF-8 JSON。Daemon 经 `/var/tmp/pvz-live-<session_id>` 私有目录原子发布文件。每条原生请求对应一份 gzip 记录。请求关联见 `sessions/<id>/events.jsonl`。`record project ID --target N` 可在活动会话中校验并投影指定请求。SQLite 持久化会话元数据和请求日志。快照只在原游戏进程内有效，游戏或宿主机重启后不能复用。未实现多会话并行、异步任务、自动清理历史或完整轨迹封存。状态目录包含内部证据和请求信息，按私有数据保存。

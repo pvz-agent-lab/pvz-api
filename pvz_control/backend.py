@@ -8,10 +8,12 @@ import time
 import traceback
 import uuid
 
-from .protocol import VERSION, digest, encode, observation
+from .protocol import VERSION, digest, encode, observation, snapshot_hash
+from .worker import WorkerGone
 
 READS = {'observe', 'session.show', 'session.list', 'checkpoint.list', 'branch.list',
          'request.show', 'record.project'}
+LEASE_OPS = {'lease.acquire','lease.renew','lease.release'}
 PARAMS = {
     'session.create': {'seed'}, 'session.close': set(), 'session.show': set(), 'session.list': set(),
     'observe': set(), 'request.show': {'id'}, 'lease.acquire': set(), 'lease.renew': set(),
@@ -74,22 +76,52 @@ class Journal:
             self.db.execute('''CREATE TABLE IF NOT EXISTS requests(
                 id TEXT PRIMARY KEY, fingerprint TEXT, operation TEXT, session_id TEXT,
                 started REAL, ended REAL, status TEXT, response TEXT)''')
+            self.db.execute('CREATE TABLE IF NOT EXISTS live(slot INTEGER PRIMARY KEY, data TEXT)')
+            self.db.execute('CREATE TABLE IF NOT EXISTS pending(slot INTEGER PRIMARY KEY, data TEXT)')
             self.db.execute("UPDATE requests SET status='unknown' WHERE status='running'")
+            # A cached create/acquire receipt cannot grant access after restart.
+            for rid,raw in self.db.execute(
+                    "SELECT id,response FROM requests WHERE operation IN ('session.create','lease.acquire') "
+                    "AND response IS NOT NULL AND response LIKE '%\"lease\"%'").fetchall():
+                old=json.loads(raw)
+                if 'lease' in old:
+                    old.pop('lease')
+                    old.update(lease_active=False,lease_revoked=True)
+                    self.db.execute('UPDATE requests SET response=? WHERE id=?',(encode(old).decode(),rid))
+
+    def active(self):
+        return tuple(json.loads(row[0]) if row else None for row in
+                     (self.db.execute('SELECT data FROM live WHERE slot=1').fetchone(),
+                      self.db.execute('SELECT data FROM pending WHERE slot=1').fetchone()))
 
     def get(self, rid):
         return self.db.execute('SELECT fingerprint,status,response FROM requests WHERE id=?',
                                (rid,)).fetchone()
 
-    def begin(self, msg):
+    def begin(self, msg, sid=None):
         with self.db:
             self.db.execute('INSERT INTO requests VALUES(?,?,?,?,?,NULL,?,NULL)',
-                            (msg['request_id'],digest(msg),msg['op'],msg.get('session_id'),time.time(),'running'))
+                            (msg['request_id'],digest(msg),msg['op'],sid or msg.get('session_id'),time.time(),'running'))
+            if sid is not None and msg['op'] not in LEASE_OPS and msg['op']!='session.close':
+                intent={k:v for k,v in msg.items() if k!='lease'}
+                intent['session_id']=sid
+                self.db.execute('INSERT INTO pending VALUES(1,?)',(encode(intent).decode(),))
 
-    def finish(self, rid, reply):
+    def finish(self, msg, reply, session=None):
         status='unknown' if reply.get('unknown') else ('succeeded' if reply['ok'] else 'failed')
         with self.db:
             self.db.execute('UPDATE requests SET status=?,ended=?,response=?,session_id=? WHERE id=?',
-                            (status,time.time(),encode(reply).decode(),reply.get('session_id'),rid))
+                            (status,time.time(),encode(reply).decode(),reply.get('session_id'),msg['request_id']))
+            # A lease update never consumes a pending native action. On a
+            # timeout keep the last verified tip and intent for a later probe.
+            if msg['op'] in LEASE_OPS or (session and session.blocked and reply.get('error')=='execution_unknown'):
+                return
+            self.db.execute('DELETE FROM pending')
+            if session is None:
+                self.db.execute('DELETE FROM live')
+            elif hasattr(session.worker,'identity'):
+                self.db.execute('INSERT OR REPLACE INTO live VALUES(1,?)',
+                                (encode(session.snapshot()).decode(),))
 
 
 class Session:
@@ -104,10 +136,50 @@ class Session:
         self.lease_seconds=30
         self.boundary=None
         self.row=None
-        self.log=(worker.folder/'events.jsonl').open('x',encoding='utf-8',buffering=1)
+        self.log=(worker.folder/'events.jsonl').open('a+',encoding='utf-8',buffering=1)
+        self.state_hash=None
+
+    def snapshot(self):
+        return dict(sid=self.sid,worker=self.worker.identity(),branch=self.branch,
+                    branches=self.branches,saved=self.saved,boundary=self.boundary,
+                    state_hash=self.state_hash,blocked=self.blocked,log_end=self.log.tell())
+
+    def recover(self, data):
+        for key in ('branch','branches','saved','boundary','state_hash','blocked'):
+            setattr(self,key,data[key])
+        # Never deserialize a lease, even after graceful shutdown.
+
+    def reconcile_log(self, committed):
+        # A crash after _event but before the SQLite transaction may leave a
+        # partial or full uncommitted tail. Rebuild just that tail from the
+        # authoritative worker receipt. Never duplicate a native action.
+        if self.log.tell() < committed:
+            raise ValueError('committed native events are missing')
+        if self.log.tell() > committed:
+            self.log.seek(committed)
+            self.log.truncate()
+
+    def verify(self, status, row):
+        expected=self.worker.identity()
+        b=self.boundary
+        valid=(row and b and status['seq']==expected['seq']
+               and status['last_request']==expected['last_request']
+               and status['branch']==self.branch==self.branches[-1]['branch']
+               and self.branches[-1]['tip']==b
+               and b['generation']==status['generation'] and b['tick']==row['tick']
+               and b['state_version']==status['version']
+               and row['ui'] in (3,4) and b['phase']==('lost' if row['ui']==4 else 'fight')
+               and status['blocked']==(b['phase']=='lost')
+               and sorted(cp['handle'] for cp in self.saved.values())==status['handles']
+               and self.state_hash==snapshot_hash(row))
+        if not valid:
+            raise ValueError('worker and journal disagree on active state')
+        self.row=row
 
     def info(self):
+        identity=self.worker.identity() if hasattr(self.worker,'identity') else {}
         return dict(session_id=self.sid, worker_id=self.worker.name, branch=self.branch,
+                    **{k:identity[k] for k in ('instance_id','container_id','prefix_id') if k in identity},
                     at=token(self.boundary), boundary=self.boundary,
                     blocked=self.blocked or self.boundary['phase']=='lost',
                     checkout_allowed=not self.blocked and bool(self.saved),
@@ -137,7 +209,7 @@ class Session:
                   native=receipt)
         self.log.write(encode(item).decode()+'\n')
 
-    def execute(self,msg):
+    def execute(self,msg,*,recovered=None):
         op,p=msg['op'],msg['params']
         if op=='lease.acquire':
             grant=self.grant()
@@ -150,7 +222,7 @@ class Session:
             self.lease=None
             return self.info()
         if op=='checkpoint.list':
-            return dict(self.info(), checkpoints=list(self.saved.values()))
+            return dict(self.info(), checkpoints=sorted(self.saved.values(), key=lambda cp:cp['handle']))
         if op=='branch.list':
             return dict(self.info(), branches=self.branches)
         if op=='session.show':
@@ -166,7 +238,8 @@ class Session:
         extra={}
         if op=='session.create':
             receipt,row=self.worker.first
-            extra=self.grant()
+            if recovered is None:
+                extra=self.grant()
         else:
             args=(0,0,0)
             if op in ('checkpoint.release','checkout'):
@@ -183,7 +256,8 @@ class Session:
             else:
                 check(op=='checkpoint.capture','unknown_method')
                 cmd='capture'
-            receipt,row=self.worker.call(cmd,before,args)
+            receipt,row=(recovered if recovered is not None else
+                         self.worker.call(cmd,before,args,request_id=msg['request_id']))
         code=receipt['code']
         if receipt['blocked']:
             if (code=='game_lost' and op=='advance' and receipt['ui']==4
@@ -254,6 +328,56 @@ class Backend:
         self.journal=Journal(path)
         self.lock=threading.Lock()
         self.stopped=False
+        if hasattr(factory,'attach'):
+            self._reattach()
+
+    def _reattach(self):
+        data,pending=self.journal.active()
+        if not data and not pending:
+            return
+        sid=data['sid'] if data else pending['session_id']
+        if pending and pending['session_id']!=sid:
+            raise ValueError('pending request belongs to another session')
+        try:
+            worker=self.factory.attach(sid,data['worker'] if data else None)
+        except WorkerGone:
+            # Container is gone. A history entry never resurrects its process.
+            with self.journal.db:
+                self.journal.db.execute('DELETE FROM live')
+                self.journal.db.execute('DELETE FROM pending')
+            return
+        status,row=worker.inspect()
+        s=Session(sid,worker,self.clock)
+        if data:
+            s.recover(data)
+        self.session=s
+        if pending:
+            rid=pending['request_id']
+            seq=worker.seq+1 if data else 0
+            native_id=rid if data else 'root'
+            result=dict(ok=False,error='execution_unknown',unknown=True,session_id=sid)
+            native=None
+            if status['seq']==seq and status['last_request']==native_id:
+                native=worker.recover_reply(seq,native_id)
+            if native is not None:
+                # Reconsume the completed reply. Never send another game action.
+                s.reconcile_log(data['log_end'] if data else 0)
+                if not data:
+                    worker.first=native
+                result=s.execute(pending,recovered=native)
+            elif not data:
+                raise RuntimeError('missing initial worker receipt')
+            elif status['seq']!=worker.seq:
+                s.blocked=True
+            if not s.blocked:
+                s.verify(status,row)
+            reply=dict(protocol=VERSION,request_id=rid,ok=True)
+            reply.update(result)
+            self.journal.finish(pending,reply,s)
+        elif not s.blocked:
+            s.verify(status,row)
+        if not s.blocked:
+            worker.acknowledge()
 
     def dispatch(self,msg):
         with self.lock:
@@ -313,10 +437,10 @@ class Backend:
         else:
             check(s,'session_not_found')
             s.authorize(msg)
-        self.journal.begin(msg)
+        sid=uuid.uuid4().hex if op=='session.create' else s.sid
+        self.journal.begin(msg,sid)
         try:
             if op=='session.create':
-                sid=uuid.uuid4().hex
                 worker=self.factory(sid,msg['params']['seed'])
                 try:
                     s=Session(sid,worker,self.clock)
@@ -336,7 +460,9 @@ class Backend:
             result=dict(ok=False,error='execution_unknown',unknown=True,session_id=msg.get('session_id'))
         reply=dict(protocol=VERSION,request_id=rid,ok=True)
         reply.update(result)
-        self.journal.finish(rid,reply)
+        self.journal.finish(msg,reply,self.session)
+        if self.session and not self.session.blocked and hasattr(self.session.worker,'acknowledge'):
+            self.session.worker.acknowledge()
         return reply
 
     def shutdown(self):
@@ -344,6 +470,6 @@ class Backend:
             self.stopped=True
             try:
                 if self.session:
-                    self.session.close()
+                    self.session.log.close()
             finally:
                 self.journal.db.close()

@@ -15,11 +15,31 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from pvz_control import Client, ControlError
 from pvz_control.protocol import snapshot_hash
+from pvz_control.worker import WineWorker, WorkerGone
 
 
 def check(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+@contextmanager
+def test_run(state):
+    """Only clean up workers created in this fresh fixture, after its daemon exits."""
+    state.mkdir(exist_ok=False,parents=True)
+    try:
+        yield
+    except BaseException:
+        for profile in state.glob('sessions/*/profile.json'):
+            sid=profile.parent.name
+            if json.loads(profile.read_text())['session_id']!=sid:
+                continue
+            try:
+                worker=WineWorker.attach(state,sid,None)
+            except WorkerGone:
+                continue
+            worker.close()
+        raise
 
 
 @contextmanager
@@ -257,8 +277,7 @@ def main():
     parser.add_argument('--reference',type=Path,default=ROOT.parent/'avz/build/cross09')
     args=parser.parse_args()
     state=args.state.resolve()
-    state.mkdir(exist_ok=False,parents=True)
-    with daemon(args.game,state) as sock:
+    with test_run(state), daemon(args.game,state) as sock:
         result=exercise(sock,state)
     with daemon(args.game,state) as sock:
         prior=cli(sock,'request','show','puff')

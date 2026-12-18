@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from live import ROOT, Client, ControlError, check, daemon, reject
+from live import ROOT, Client, ControlError, check, daemon, reject, test_run
 
 
 def exercise(sock,folder):
@@ -83,8 +83,7 @@ if __name__=='__main__':
     parser.add_argument('game',type=Path)
     parser.add_argument('state',type=Path)
     args=parser.parse_args()
-    args.state.mkdir(parents=True,exist_ok=False)
-    with daemon(args.game,args.state) as sock:
+    with test_run(args.state), daemon(args.game,args.state) as sock:
         result=exercise(sock,args.state)
     (args.state/'result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))
