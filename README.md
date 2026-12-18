@@ -7,7 +7,7 @@ LLM 用 `./pvz`，Python 程序用 `pvz_control.Client`。二者连接同一个 
 使用 Linux 或 WSL、Docker、Git 和 Python 3.10 以上版本。Python 仅用标准库。游戏文件需自行提供，当前夹具只接受指定的英文 1.0.0.1051 压缩包。按 [worker.py](pvz_control/worker.py) 中的 SHA-256 校验。以下命令从本仓库根目录执行，使用同一位有 Docker 权限的用户。
 
 ```bash
-git clone --single-branch -b feat/live-checkpoints https://github.com/pvz-agent-lab/avz.git ../avz
+git clone --single-branch -b master https://github.com/pvz-agent-lab/avz.git ../avz
 git -C ../avz checkout --detach 7bc85df66fd14892619dd99ef42dfa3249e7c2b1
 docker build -t liangyi:local - < Dockerfile
 export GAME_ZIP=/path/to/Plants_vs._Zombies_1.0.0.1051_EN.zip
