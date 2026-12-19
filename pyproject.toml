@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pvz-control"
+version = "0.1.0"
+description = "PvZ control SDK and offline trajectory reader and writer"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.urls]
+Repository = "https://github.com/pvz-agent-lab/pvz-control"
+
+[tool.setuptools]
+packages = ["pvz_control", "pvz_control.trajectory"]
+include-package-data = false

@@ -2,7 +2,24 @@
 
 LLM 用 `./pvz`，Python 程序用 `pvz_control.Client`。二者连接同一个 Linux Daemon。每个状态目录同时管理一个独立的 Wine 测试实例。CLI 退出、租约到期或 Daemon 停止都会保留在线游戏。worker 完成已接收的有界命令后就停在战斗或终局边界。**用 `session close` 结束游戏并释放资源。**
 
-## 启动
+## 离线复盘
+
+只看实录可从这里开始。使用 Python 3.10 以上版本和标准库即可，在 Windows 或 Linux 的仓库根目录运行。两份[公开样例](tests/fixtures/trajectory/README.md)已经封存，无需游戏、Docker、Daemon 或原会话。在其他项目中使用 Reader 时，可在本仓根目录运行 `python -m pip install .` 安装 SDK 和轨迹包。实录保存在源码仓，安装包不含会话和测试数据。
+
+```python
+from pvz_control.trajectory import Recording
+
+record = Recording.open("tests/fixtures/trajectory/hammer.pvz")
+keep = record.branch("keep")
+shovel = record.branch("shovel")
+assert keep.parent == shovel.parent
+print(record.frame(keep.parent).tick)  # 5306
+print([(f.tick, f.op) for f in shovel.actions()])  # [(5306, 'commit.shovel-shell')]
+```
+
+[公共轨迹协议 v0.1](trajectory.md)说明历史、分支、读写及原会话导出。独立项目 [pvz-events](https://github.com/pvz-agent-lab/pvz-events) 通过 Reader 解释通用观测和证据缺口。[两仪复盘](https://github.com/pvz-agent-lab/fe-liangyi)结合两者计算波长、等待和阵损。
+
+## 启动在线控制
 
 使用 Linux 或 WSL、Docker、Git 和 Python 3.10 以上版本。Python 仅用标准库。游戏文件需自行提供，当前夹具只接受指定的英文 1.0.0.1051 压缩包。按 [worker.py](pvz_control/worker.py) 中的 SHA-256 校验。以下命令从本仓库根目录执行，使用同一位有 Docker 权限的用户。
 
@@ -121,4 +138,4 @@ python3 -B tests/audit.py runs/another-check
 
 ## 已知范围
 
-当前是一套 EN 1051 雾夜两仪战斗测试夹具。公开协议采用私有 UDS、4 字节小端长度与 UTF-8 JSON。Daemon 经 `/var/tmp/pvz-live-<session_id>` 私有目录原子发布文件。每条原生请求对应一份 gzip 记录。请求关联见 `sessions/<id>/events.jsonl`。`record project ID --target N` 可在活动会话中校验并投影指定请求。SQLite 持久化会话元数据和请求日志。快照只在原游戏进程内有效，游戏或宿主机重启后不能复用。未实现多会话并行、异步任务、自动清理历史或完整轨迹封存。状态目录包含内部证据和请求信息，按私有数据保存。
+当前是一套 EN 1051 雾夜两仪战斗测试夹具。在线协议采用私有 UDS、4 字节小端长度与 UTF-8 JSON。Daemon 经 `/var/tmp/pvz-live-<session_id>` 私有目录原子发布文件。每条原生请求对应一份 gzip 记录。请求关联见 `sessions/<id>/events.jsonl`。`record project ID --target N` 可在活动会话中校验并投影指定请求。SQLite 持久化会话元数据和请求日志。快照只在原游戏进程内有效，游戏或宿主机重启后不能复用。未实现多会话并行、异步任务或自动清理历史。公共轨迹由离线导出器单独封存，Daemon 尚未自动写入。状态目录包含内部证据和请求信息，按私有数据保存。
