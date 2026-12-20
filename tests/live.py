@@ -15,7 +15,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from pvz_control import Client, ControlError
 from pvz_control.protocol import snapshot_hash
-from pvz_control.worker import WineWorker, WorkerGone
+
+BIN=Path(os.getenv('PVZ_BIN', ROOT/'pvz')).resolve()
+FE_SCENARIO=ROOT/'tests/fixtures/scenarios/fe-2022.json'
+
+
+def inspect_container(cid):
+    p=subprocess.run(['docker','container','inspect',cid],capture_output=True,text=True)
+    if p.returncode and 'No such' in p.stderr:
+        return None
+    p.check_returncode()
+    return json.loads(p.stdout)[0]
 
 
 def check(condition, message):
@@ -26,7 +36,7 @@ def check(condition, message):
 @contextmanager
 def test_run(state):
     """Only clean up workers created in this fresh fixture, after its daemon exits."""
-    state.mkdir(exist_ok=False,parents=True)
+    state.mkdir(exist_ok=False,parents=True,mode=0o700)
     try:
         yield
     except BaseException:
@@ -34,11 +44,9 @@ def test_run(state):
             sid=profile.parent.name
             if json.loads(profile.read_text())['session_id']!=sid:
                 continue
-            try:
-                worker=WineWorker.attach(state,sid,None)
-            except WorkerGone:
-                continue
-            worker.close()
+            worker=inspect_container('pvz-live-'+sid)
+            if worker and worker['Config']['Labels'].get('lab.pvz.session')==sid:
+                subprocess.run(['docker','stop','-t','2',worker['Id']],check=True)
         raise
 
 
@@ -47,7 +55,7 @@ def daemon(game,state):
     with tempfile.TemporaryDirectory(prefix='pvz-test-',dir='/tmp') as tmp:
         path=str(Path(tmp)/'test.sock')
         with (state/'daemon.log').open('ab') as log:
-            proc=subprocess.Popen([sys.executable,'-B',str(ROOT/'pvz'),'--socket',path,'daemon',
+            proc=subprocess.Popen([BIN,'--socket',path,'daemon',
                                    '--state',str(state),'--game',str(game)],stdout=log,stderr=log)
             try:
                 end=time.monotonic()+120
@@ -63,7 +71,7 @@ def daemon(game,state):
 
 def cli(sock,*words,error=None):
     env={k:v for k,v in os.environ.items() if not k.startswith('PVZ_')}
-    p=subprocess.run([sys.executable,'-B',str(ROOT/'pvz'),'--socket',sock,*map(str,words)],
+    p=subprocess.run([BIN,'--socket',sock,*map(str,words)],
                      capture_output=True,timeout=100,env=env)
     reply=json.loads(p.stdout)
     check(p.returncode==(2 if error else 0) and reply.get('error')==error,
@@ -90,7 +98,7 @@ def tile(reply,row,col):
 
 
 def exercise(sock,state):
-    r=cli(sock,'session','create','--seed',1773310299)
+    r=cli(sock,'session','create','--seed',1773310299,'--scenario',FE_SCENARIO)
     sid=r['session_id']
     lease=r['lease']
     receipts={'prefix':[r['receipt']], 'A':[], 'B':[]}
@@ -172,7 +180,7 @@ def exercise(sock,state):
         lease=newer['lease']
         sdk.request('lease.renew',session=sid,at=r['at'],lease=lease)
         check(position(sdk.observe(sid))==position(r),'lease changed game')
-        comparison=write('compare','--plan',ROOT/'examples/ice-doom-puff.json','--target',3749576708)
+        comparison=sdk.compare(sid,json.loads((ROOT/'examples/ice-doom-puff.json').read_text()),at=r['at'],lease=lease,target=3749576708)
         futures=comparison['teacher_futures']
         check([futures[k]['target']['last_hp'] for k in 'AB']==[2700,2640],'giant HP mismatch')
         check([futures[k]['end_hash'] for k in 'AB']==[a['state_hash'],b['state_hash']],'comparison drift')
@@ -200,8 +208,8 @@ def exercise(sock,state):
         r=sdk.observe(sid)
         check(r['state_hash']==parent['state_hash'],'wrong parent after known rejection')
         check(not sdk.request('checkpoint.list',session=sid)['checkpoints'],'leaked capture')
-        reactive=ROOT/'examples/pepper-watch.json'
-        report=write('compare','--plan',reactive,'--target',3749576708)
+        reactive=json.loads((ROOT/'examples/pepper-watch.json').read_text())
+        report=sdk.compare(sid,reactive,at=r['at'],lease=lease,target=3749576708)
         (state/'reactive.json').write_text(json.dumps(report,indent=2)+'\n')
         a1,b1=[report['teacher_futures'][k] for k in 'AB']
         check(a1['policy_hash']==b1['policy_hash'],'different base programs')
@@ -211,17 +219,17 @@ def exercise(sock,state):
               'memory shared between arms')
         r=sdk.observe(sid)
         saved=write('checkpoint','capture')['checkpoint']
-        r=write('policy','run','--plan',reactive,'--steps',963)
+        r=sdk.run_policy(sid,reactive,at=r['at'],lease=lease,steps=963)
         split=state/'split.json'
         split.write_text(json.dumps(r,indent=2)+'\n')
         check(r['continuation']['due']==1000,'lost pending wait')
-        reject('policy_error',sdk.run_policy,sid,json.loads(reactive.read_text()),at=r['at'],
+        reject('policy_error',sdk.run_policy,sid,reactive,at=r['at'],
                lease=lease,arm='B',resume=r['continuation'])
-        r=write('policy','run','--plan',reactive,'--resume',split)
+        r=sdk.run_policy(sid,reactive,at=r['at'],lease=lease,resume=r['continuation'])
         check(r['state_hash']==a1['end_hash'] and not any(d['action'] for d in r['decisions']),
               'continuation drift or double fire')
         r=write('checkout',saved)
-        r=write('policy','run','--plan',reactive,'--arm','B')
+        r=sdk.run_policy(sid,reactive,at=r['at'],lease=lease,arm='B')
         check(r['state_hash']==b1['end_hash'],'different result from standalone intervention')
         r=write('checkout',saved)
         r=write('checkpoint','release',saved)

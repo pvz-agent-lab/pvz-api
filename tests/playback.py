@@ -10,7 +10,8 @@ from pvz_control import Client, ControlError
 
 def replay(client,route):
     data=json.loads(Path(__file__).with_name('playback.json').read_text())
-    cursor=client.create(data['seed'])
+    scenario=Path(__file__).resolve().parent/'fixtures/scenarios/fe-2022.json'
+    cursor=client.create(data['seed'],scenario=scenario)
     session=cursor['session_id']
     lease=cursor['lease']
     evidence=[]

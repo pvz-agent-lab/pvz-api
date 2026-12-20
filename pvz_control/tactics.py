@@ -10,8 +10,12 @@ from .protocol import VERSION, digest, encode
 
 
 def validate(plan, *, standalone=False):
-    if not isinstance(plan,dict) or set(plan)!={'version','horizon','base','intervention'}:
-        raise ValueError('expected version, horizon, base, intervention')
+    if not isinstance(plan,dict) or set(plan)-{'base_slots'}!={'version','horizon','base','intervention'}:
+        raise ValueError('expected version, horizon, base, intervention and optional base_slots')
+    slots=plan.get('base_slots',[])
+    if (not isinstance(slots,list) or any(type(s) is not int or not 1<=s<=10 for s in slots)
+            or len(slots)!=len(set(slots))):
+        raise ValueError('base_slots must be a list of distinct slots 1..10')
     if not isinstance(plan['version'],str) or not 0<len(plan['version'])<=80:
         raise ValueError('a version is required')
     if type(plan['horizon']) is not int or not 1<=plan['horizon']<=5000:
@@ -34,7 +38,7 @@ def validate(plan, *, standalone=False):
             for field,(lo,hi) in limits.items():
                 if type(a[field]) is not int or not lo<=a[field]<=hi:
                     raise ValueError('invalid action '+field)
-            if key=='base' and a.get('slot') not in (1,2,3,4,5):
+            if key=='base' and (a['op']!='plant' or ('base_slots' in plan and a['slot'] not in slots)):
                 raise ValueError('place extra actions in intervention, not base')
 
 
@@ -122,6 +126,9 @@ def execute(program,plan,arm,parent,observe,apply,*,steps=None,resume=None):
 
 
 def run_policy(client,session,plan,*,at,lease,arm='A',steps=None,resume=None):
+    class RoundComplete(Exception):
+        pass
+
     program,spec=normalized(plan,standalone=True)
     if not program or arm not in ('A','B'):
         raise ValueError('policy run requires an executable base and arm A or B')
@@ -144,8 +151,12 @@ def run_policy(client,session,plan,*,at,lease,arm='A',steps=None,resume=None):
         cursor=client.request(op,session=session,at=cursor['at'],lease=lease,**params)
         events.append(dict(source=source,op=op,params=params,at=cursor['at'],
                            request_id=cursor['request_id'],trace_sha256=cursor['receipt']['trace_sha256']))
+        if cursor['boundary']['phase']=='round_complete':
+            raise RoundComplete
     try:
         runtime=execute(program,spec,arm,parent,observe,apply,steps=steps,resume=resume)
+    except RoundComplete:
+        return dict(cursor,events=events,arm=arm,continuation=None)
     except ControlError as exc:
         raise ControlError(dict(exc.reply,confirmed_events=events,last_confirmed=cursor['at'])) from exc
     except Exception as exc:
@@ -160,8 +171,10 @@ def giant(obs,target):
 
 
 def findings(current, changes, target, start_tick):
-    protected={p['id']:p for p in current['plants'] if p['type'] in (30,37,41,42) and not p['crushed']}
+    # Collect facts for every original plant. Only the caller knows which are core.
+    protected={p['id']:p for p in current['plants'] if not p['crushed']}
     minimum={k:p['hp'] for k,p in protected.items()}
+    disappeared={}
     hammer=death=missing=None
     first=giant(current,target)
     last_hp=first['hp'] if first else None
@@ -183,7 +196,10 @@ def findings(current, changes, target, start_tick):
                 released.add(k)
                 removals.append(dict(tick=tick,id=k,row=p['row'],col=p['col'],hp_before=previous[k]))
                 continue
-            minimum[k]=min(minimum[k],alive.get(k,0))
+            if k in alive:
+                minimum[k]=min(minimum[k],alive[k])
+            else:
+                disappeared.setdefault(k,tick)
         previous=alive
         if not target:
             continue
@@ -199,12 +215,18 @@ def findings(current, changes, target, start_tick):
             hammer=tick
         if status in (1,2,3) and death is None:
             death=tick
-    damage=[dict(row=p['row'],col=p['col'],type=p['type'],max_hp_drop=p['hp']-minimum[k])
-            for k,p in protected.items() if minimum[k]<p['hp']]
+    # A consumed plant, transformation or disappearance does not prove damage.
+    changes_by_id=[dict(id=k,row=p['row'],col=p['col'],type=p['type'],
+                        max_observed_hp_drop=p['hp']-minimum[k],missing_tick=disappeared.get(k))
+                   for k,p in protected.items() if minimum[k]<p['hp'] or k in disappeared]
+    # Preserve the legacy metric (missing = 0 HP) for existing consumers.
+    damage=[dict(row=p['row'],col=p['col'],type=p['type'],
+                 max_hp_drop=p['hp'] if k in disappeared else p['hp']-minimum[k])
+            for k,p in protected.items() if minimum[k]<p['hp'] or k in disappeared]
     outcome=('death_state_observed' if death is not None else
              'disappeared_unknown' if missing is not None else
              'alive_at_horizon' if last_hp is not None and last_hp>0 else 'unknown')
-    return dict(core_and_shell_damage=damage,explicit_shell_removals=removals,
+    return dict(plant_changes=changes_by_id,core_and_shell_damage=damage,explicit_shell_removals=removals,
                 target=None if not target else dict(id=target,last_hp=last_hp,outcome=outcome,
                     hammer_at_parent=hammer_at_parent,first_hammer_tick=hammer,
                     first_death_state_tick=death,first_missing_tick=missing,
@@ -256,6 +278,11 @@ def compare(client,session,plan,*,at,lease,target=0):
                 cursor=loss
             rid=cursor['request_id']
             evidence.append(rid)
+            if cursor['boundary']['phase']=='round_complete':
+                # The new chooser owns the board. A forecast must never claim a
+                # successful rollback or issue another action across this boundary.
+                raise ControlError(dict(cursor,ok=False,error='comparison_reached_round_end',
+                                        completed_arm=arm,returned_to_parent=False))
             projection=client.request('record.project',session=session,id=rid,target=target)
             shovel=(params['row'],params['col']) if op=='commit.shovel-shell' else None
             changes.extend((row,shovel) for row in projection['changes'])
@@ -323,7 +350,9 @@ def compare(client,session,plan,*,at,lease,target=0):
     if failure:
         raise ControlError(dict(failure,at=cursor['at'],request_ids=evidence,returned_to_parent=True))
     current={k:obs[k] for k in ('wave','sun','refresh')}
-    current.update(tick=parent['boundary']['tick'],giants=[z for z in obs['zombies'] if z['type'] in (23,32)])
+    current.update(tick=parent['boundary']['tick'],flags=parent.get('flags'),
+                   zombie_types=obs.get('zombie_types'),preview_only_types=obs.get('preview_only_types'),
+                   giants=[z for z in obs['zombies'] if z['type'] in (23,32)])
     return dict(protocol=VERSION,ok=True,session_id=session,at=cursor['at'],returned_to_parent=True,
                 observation_now=current,teacher_futures=dict(parent=parent['boundary'],
                     parent_hash=parent['state_hash'],plan=plan,plan_hash=digest(plan),**result),

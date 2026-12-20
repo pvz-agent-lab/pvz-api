@@ -52,10 +52,13 @@ def snapshot_hash(row):
     return digest({k: v for k, v in row.items() if k not in ("event", "n")})
 
 
-def observation(row):
+def observation(row, *, zombie_types=None, preview_only_types=None):
     """Whitelisted tactical fields. Never project RNG state or the wave table."""
     return {
         'wave': row['wave'], 'sun': row['sun'], 'refresh': row['refresh'],
+        # The chooser roster belongs to the session, not the currently live zombies.
+        'zombie_types': None if zombie_types is None else list(zombie_types),
+        'preview_only_types': None if preview_only_types is None else list(preview_only_types),
         'cards': [{'slot': i, 'type': c[0], 'imitator': c[1], 'usable': bool(c[4]),
                    'cooldown': 0 if c[4] else max(1, c[3]-c[2]+1)}
                   for i, c in enumerate(row['cards'], 1)],

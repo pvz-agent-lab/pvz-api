@@ -1,8 +1,10 @@
 """Synchronous Python SDK. Never retry ambiguous writes automatically."""
+import os
 import socket
 import uuid
 
 from .protocol import VERSION, default_socket, send, receive
+from .scenario import Scenario, load_scenario
 
 
 class ControlError(Exception):
@@ -13,7 +15,7 @@ class ControlError(Exception):
 
 
 class Client:
-    def __init__(self, path=None, timeout=90):
+    def __init__(self, path=None, timeout=240):
         self.path = str(path or default_socket())
         self.timeout = timeout
         self.sock = None
@@ -31,12 +33,20 @@ class Client:
 
     def request(self, op, *, session=None, at=None, lease=None, request_id=None, **args):
         rid = request_id or uuid.uuid4().hex
+        if op == 'session.create':
+            scenario = args.pop('scenario', None)
+            if scenario is None:
+                scenario = os.getenv('PVZ_SCENARIO')
+            if scenario is not None:
+                if not isinstance(scenario, Scenario):
+                    scenario = load_scenario(scenario)
+                args['scenario'] = scenario.wire()
         msg = dict(protocol=VERSION, op=op, request_id=rid, params=args)
         if session is not None:
             msg['session_id'] = session
         if at is not None:
             if isinstance(at,dict):
-                if at['session_id'] != session or at['phase'] not in ('fight','lost'):
+                if at['session_id'] != session or at['phase'] not in ('fight','lost','round_complete'):
                     raise ValueError('boundary scope mismatch')
                 at = f"{at['generation']}:{at['tick']}:{at['state_version']}"
             msg['at'] = at
@@ -59,8 +69,9 @@ class Client:
             raise ControlError(response)
         return response
 
-    def create(self, seed, **kw):
-        return self.request('session.create',seed=seed,**kw)
+    def create(self, seed, *, scenario=None, **kw):
+        """Start from a client-side manifest path or Scenario. Seed can be 'random'."""
+        return self.request('session.create',seed=seed,scenario=scenario,**kw)
 
     def observe(self, session, **kw):
         return self.request('observe',session=session,**kw)

@@ -1,0 +1,274 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type session struct {
+	W                 worker
+	B, Root, Scenario M
+	Hash, Branch      string
+	Branches          []M
+	Saved             map[string]M
+	LogEnd            int64
+	Blocked           bool
+	Row               M `json:"-"`
+	lease, grantID    string
+	expires           time.Time
+}
+
+func (s *session) active() bool { return s.lease != "" && time.Now().Before(s.expires) }
+func (s *session) info() M {
+	phase := s.B["phase"]
+	m := M{"session_id": s.W.SID, "worker_id": s.W.name(), "instance_id": s.W.Instance, "container_id": s.W.Container, "prefix_id": "prefix-" + s.W.SID,
+		"branch": s.Branch, "at": position(s.B), "boundary": s.B, "scenario": s.Scenario, "flags": s.Root["flags"], "state_hash": s.Hash,
+		"lease_active": s.active(), "worker_alive": !exists(s.W.path("finished")), "blocked": s.Blocked || phase != "fight", "checkout_allowed": !s.Blocked && phase != "round_complete" && len(s.Saved) > 0}
+	if phase == "round_complete" {
+		m["outcome"] = phase
+		m["previous_flags"] = s.Root["flags"]
+		m["flags"] = num(s.Root["flags"]) + 2
+	}
+	return m
+}
+func (s *session) grant(id string) M {
+	s.grantID = id
+	s.lease = token()
+	s.expires = time.Now().Add(30 * time.Second)
+	return M{"lease": s.lease, "lease_seconds": 30}
+}
+func (s *session) auth(q M) string {
+	op := str(q["op"])
+	if q["at"] != position(s.B) {
+		return "stale_observation"
+	}
+	if op != "session.close" && !strings.HasPrefix(op, "lease.") {
+		if s.Blocked {
+			return "worker_blocked"
+		}
+		if s.B["phase"] != "fight" && !(s.B["phase"] == "lost" && op == "checkout") {
+			return "game_over"
+		}
+	}
+	if op == "lease.acquire" {
+		if s.active() {
+			return "lease_busy"
+		}
+		return ""
+	}
+	if s.lease == "" || q["lease"] != s.lease {
+		return "lease_required"
+	}
+	if !s.active() {
+		return "lease_expired"
+	}
+	return ""
+}
+func (s *session) read(op string) M {
+	info := s.info()
+	switch op {
+	case "observe":
+		if s.Blocked {
+			return failure("worker_blocked")
+		}
+		if info["worker_alive"] != true {
+			return failure("worker_exited")
+		}
+		info["observation"] = observe(s)
+	case "branch.list":
+		info["branches"] = s.Branches
+	case "checkpoint.list":
+		out := make([]M, 0, len(s.Saved))
+		for _, cp := range s.Saved {
+			out = append(out, cp)
+		}
+		sort.Slice(out, func(i, j int) bool { return num(out[i]["handle"]) < num(out[j]["handle"]) })
+		info["checkpoints"] = out
+	}
+	return info
+}
+
+func (s *session) run(q M) M {
+	op, id, p := str(q["op"]), str(q["request_id"]), asMap(q["params"])
+	var args [3]int
+	var command string
+	switch op {
+	case "lease.acquire":
+		g := s.grant(id)
+		return merge(s.info(), g)
+	case "lease.renew":
+		s.expires = time.Now().Add(30 * time.Second)
+		return merge(s.info(), M{"lease_seconds": 30})
+	case "lease.release":
+		s.lease = ""
+		s.grantID = ""
+		return s.info()
+	case "session.close":
+		if err := s.W.close(); err != nil {
+			return s.unknown(err)
+		}
+		return M{"closed": true, "session_id": s.W.SID}
+	case "advance":
+		command = "advance"
+		args[0] = num(p["ticks"])
+	case "commit.plant", "commit.shovel-shell":
+		command = "plant"
+		if op == "commit.shovel-shell" {
+			command = "shovel"
+		}
+		args = [3]int{num(p["slot"]), num(p["row"]), num(p["col"])}
+	case "checkpoint.capture":
+		command = "capture"
+	case "checkout", "checkpoint.release":
+		cp := s.Saved[str(p["checkpoint"])]
+		if cp == nil {
+			return failure("checkpoint_missing")
+		}
+		args[0] = num(cp["handle"])
+		command = "restore"
+		if op == "checkpoint.release" {
+			command = "release"
+		}
+	default:
+		return failure("unknown_method")
+	}
+	if err := s.W.send(command, s.B, args, id); err != nil {
+		return s.unknown(err)
+	}
+	r, row, err := s.W.receive(s.W.Seq+1, id)
+	if err != nil {
+		return s.unknown(err)
+	}
+	return s.commit(q, r, row, false)
+}
+func (s *session) unknown(e error) M {
+	s.Blocked = true
+	return merge(failure("execution_unknown", e), M{"session_id": s.W.SID, "unknown": true})
+}
+func (s *session) event(q, before, r M) error {
+	file := filepath.Join(s.W.folder, "events.jsonl")
+	f, e := os.OpenFile(file, os.O_CREATE|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	stat, e := f.Stat()
+	if e != nil {
+		return e
+	}
+	if stat.Size() < s.LogEnd {
+		return fmt.Errorf("missing committed event")
+	}
+	// Remove only an uncommitted tail left by an interrupted journal commit.
+	if stat.Size() > s.LogEnd {
+		if e = f.Truncate(s.LogEnd); e != nil {
+			return e
+		}
+	}
+	line := M{"request_id": q["request_id"], "op": q["op"], "params": q["params"], "session_id": s.W.SID, "branch": s.Branch, "before": before, "after": s.B, "native": r}
+	n, e := f.WriteAt(append(encode(line), '\n'), s.LogEnd)
+	if e != nil {
+		return e
+	}
+	if e = f.Sync(); e != nil {
+		return e
+	}
+	s.LogEnd += int64(n)
+	return nil
+}
+
+// Validate the native result before moving the authoritative cursor.
+func (s *session) commit(q, r, row M, recovered bool) M {
+	op, p, code := str(q["op"]), asMap(q["params"]), str(r["code"])
+	before := s.B
+	gen, tick, v, n := num(r["generation"]), num(row["tick"]), num(r["version"]), num(r["executed_ticks"])
+	oldGen, oldTick, oldV := num(before["generation"]), num(before["tick"]), num(before["state_version"])
+	phase := "fight"
+	extra := M{}
+	valid := row != nil && r["state_hash"] == stateHash(row) && num(row["ui"]) == num(r["ui"])
+	if r["blocked"] == true || code == "round_complete" || code == "game_lost" {
+		valid = valid && op == "advance" && r["blocked"] == true && row["event"] == code && n > 0 && n <= num(p["ticks"]) && n == num(r["frames"]) && gen == oldGen && v == oldV+n
+		switch code {
+		case "game_lost":
+			valid = valid && num(row["ui"]) == 4 && (tick == oldTick+n-1 || tick == oldTick+n)
+			phase = "lost"
+			extra = M{"ok": false, "error": code, "outcome": "loss", "unknown": false}
+		case "round_complete":
+			start := num(s.Root["flags"])
+			valid = valid && num(row["ui"]) == 2 && num(row["wave"]) == 0 && tick == oldTick+n && num(row["previous_flags"]) == start && num(r["previous_flags"]) == start && num(row["flags"]) == start+2 && num(r["flags"]) == start+2
+			phase = code
+			extra["unknown"] = false
+		default:
+			valid = false
+		}
+	} else {
+		valid = valid && num(row["ui"]) == 3
+		switch {
+		case op == "session.create":
+			valid = valid && code == "ok" && gen == 1 && v == 0 && n == 0 && num(row["wave"]) == 0
+			s.Root = r
+			s.Scenario = asMap(p["scenario"])
+			extra["seed"] = p["seed"]
+			if !recovered {
+				extra = merge(extra, s.grant(str(q["request_id"])))
+			}
+		case op == "checkout" && code == "ok":
+			cp := s.Saved[str(p["checkpoint"])]
+			valid = valid && cp != nil && gen == oldGen+1 && v == 0 && r["state_hash"] == cp["state_hash"] && tick == num(asMap(cp["boundary"])["tick"])
+		default:
+			steps, change := 0, 0
+			if code == "ok" {
+				if op == "advance" {
+					steps = num(p["ticks"])
+					change = steps
+				}
+				if strings.HasPrefix(op, "commit.") {
+					change = 1
+				}
+			}
+			valid = valid && gen == oldGen && n == steps && tick == oldTick+steps && v == oldV+change && (change > 0 || r["state_hash"] == s.Hash)
+		}
+	}
+	if !valid {
+		s.Blocked = true
+		reason := "boundary_mismatch"
+		if code == "partial_advance" || code == "unconfirmed_action" {
+			reason = code
+		}
+		return merge(failure(reason), M{"unknown": true, "receipt": r, "session_id": s.W.SID})
+	}
+	s.B = M{"session_id": s.W.SID, "generation": gen, "tick": tick, "state_version": v, "phase": phase}
+	s.Hash = str(r["state_hash"])
+	s.Row = row
+	if code == "ok" {
+		switch op {
+		case "session.create", "checkout":
+			var parent M
+			if op == "checkout" {
+				cp := s.Saved[str(p["checkpoint"])]
+				parent = M{"branch": cp["branch"], "boundary": cp["boundary"], "checkpoint": cp["checkpoint"]}
+				extra["fork_strategy"] = "native_restore"
+				extra["fallback_used"] = false
+			}
+			s.Branch = fmt.Sprint("b", len(s.Branches))
+			s.Branches = append(s.Branches, M{"branch": s.Branch, "root": s.B, "parent": parent})
+		case "checkpoint.capture":
+			key := "cp-" + token()[:12]
+			s.Saved[key] = M{"checkpoint": key, "branch": s.Branch, "boundary": s.B, "state_hash": s.Hash, "handle": r["handle"]}
+			extra["checkpoint"] = key
+		case "checkpoint.release":
+			delete(s.Saved, str(p["checkpoint"]))
+		}
+	} else if phase == "fight" {
+		extra = failure(code)
+	}
+	s.Branches[len(s.Branches)-1]["tip"] = s.B
+	if e := s.event(q, before, r); e != nil {
+		return s.unknown(e)
+	}
+	return merge(s.info(), M{"before": before, "receipt": r}, extra)
+}

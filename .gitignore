@@ -1,4 +1,8 @@
 /build/
+/pvz
 /runs/
+/dist/
+/.venv/
+*.egg-info/
 __pycache__/
 *.pyc

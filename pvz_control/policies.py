@@ -49,6 +49,7 @@ class PepperWatch(BasePolicy):
     """An explicit pepper track. No maintenance or opportunistic other actions."""
     name: ClassVar[str] = 'pepper-watch'
     version: ClassVar[int] = 1
+    allowed_lanes: ClassVar[tuple] = (1,2,5,6)
     every: int = 50
     x: int = 580
     min_hp: int = 400
@@ -61,9 +62,9 @@ class PepperWatch(BasePolicy):
             if type(value) is not int or not lo<=value<=hi:
                 raise ValueError(f'bad pepper-watch parameter: {key}')
         if (not isinstance(self.lanes,(list,tuple)) or not self.lanes
-                or any(type(r) is not int or r not in (1,2,5,6) for r in self.lanes)
+                or any(type(r) is not int or r not in self.allowed_lanes for r in self.lanes)
                 or len(set(self.lanes))!=len(self.lanes)):
-            raise ValueError('lanes must be unique land rows')
+            raise ValueError('invalid or duplicate policy lanes')
         object.__setattr__(self,'lanes',tuple(sorted(self.lanes)))
 
     def parameters(self):
@@ -72,11 +73,16 @@ class PepperWatch(BasePolicy):
     def initial(self):
         return {'last_wave':None,'shots':0,'last_target':None}
 
+    def _card(self, cards):
+        # Keep the published v1 rule and identity for historical plans.
+        card=next((c for c in cards if c['slot']==5),None)
+        if not card or card['type']!=20:
+            raise ValueError('pepper-watch requires jalapeno in slot 5')
+        return card
+
     def decide(self, observation, elapsed, memory):
         wave=observation['wave']
-        card=next(c for c in observation['cards'] if c['slot']==5)
-        if card['type']!=20:
-            raise ValueError('pepper-watch requires jalapeno in slot 5')
+        card=self._card(observation['cards'])
         threats=[z for z in observation['zombies'] if z['lane'] in self.lanes
                  and z['type'] in (23,32) and z['hp']>=self.min_hp
                  and z['state'] not in (1,2,3)]
@@ -105,9 +111,21 @@ class PepperWatch(BasePolicy):
             facts.update(target_id=target['id'],hp=target['hp'],lane=target['lane'])
             return Decision('unfrozen_giant_in_range',
                             {'last_wave':wave,'shots':memory['shots']+1,'last_target':target['id']},
-                            action=dict(op='plant',row=target['lane'],col=self.column,slot=5),
+                            action=dict(op='plant',row=target['lane'],col=self.column,slot=card['slot']),
                             evidence=facts)
         return Decision(reason,memory,wait=self.every,evidence=facts)
+
+
+class PepperWatchV2(PepperWatch):
+    """Find the natural card from the observed deck. Lanes are chosen by the caller."""
+    version = 2
+    allowed_lanes = (1,2,3,4,5,6)
+
+    def _card(self, cards):
+        card=next((c for c in cards if c['type']==20),None)
+        if not card:
+            raise ValueError('pepper-watch requires a jalapeno card')
+        return card
 
 
 def resolve(base):
@@ -117,11 +135,12 @@ def resolve(base):
     if not isinstance(base,dict) or set(base)!={'policy','version','params'}:
         raise ValueError('base must be a policy spec or legacy action list')
     if (base['policy']!=PepperWatch.name or type(base['version']) is not int
-            or base['version']!=PepperWatch.version):
+            or base['version'] not in (PepperWatch.version,PepperWatchV2.version)):
         raise ValueError('unrecognized policy or version')
     if not isinstance(base['params'],dict):
         raise ValueError('policy params must be an object')
     try:
-        return PepperWatch(**base['params'])
+        cls = PepperWatch if base['version']==PepperWatch.version else PepperWatchV2
+        return cls(**base['params'])
     except TypeError as exc:
         raise ValueError('unknown pepper-watch parameter') from exc

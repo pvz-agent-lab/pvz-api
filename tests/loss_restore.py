@@ -2,13 +2,13 @@
 import argparse
 import json
 from pathlib import Path
-from live import ROOT, Client, ControlError, check, daemon, reject, test_run
+from live import FE_SCENARIO, ROOT, Client, ControlError, check, daemon, reject, test_run
 
 
 def exercise(sock,folder):
     route=json.loads((ROOT/'tests/playback.json').read_text())
     with Client(sock) as sdk:
-        current=sdk.create(route['seed'])
+        current=sdk.create(route['seed'],scenario=FE_SCENARIO)
         sid=current['session_id']
         lease=current['lease']
         worker=current['worker_id']
