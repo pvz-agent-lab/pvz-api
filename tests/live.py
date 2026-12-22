@@ -180,72 +180,13 @@ def exercise(sock,state):
         lease=newer['lease']
         sdk.request('lease.renew',session=sid,at=r['at'],lease=lease)
         check(position(sdk.observe(sid))==position(r),'lease changed game')
-        comparison=sdk.compare(sid,json.loads((ROOT/'examples/ice-doom-puff.json').read_text()),at=r['at'],lease=lease,target=3749576708)
-        futures=comparison['teacher_futures']
-        check([futures[k]['target']['last_hp'] for k in 'AB']==[2700,2640],'giant HP mismatch')
-        check([futures[k]['end_hash'] for k in 'AB']==[a['state_hash'],b['state_hash']],'comparison drift')
-        check(all(futures[k]['target']['first_hammer_tick'] is None for k in 'AB'),'unexpected hammer')
-        check('mt' not in comparison['observation_now'] and comparison['selected_action'] is None,
-              'teacher boundary')
-        (state/'comparison.json').write_text(json.dumps(comparison,indent=2)+'\n')
-        r=sdk.observe(sid)
-        check(r['at']==comparison['at'] and r['state_hash']==parent['state_hash'],'did not return to parent')
-        plan=json.loads((ROOT/'examples/shovel-shell.json').read_text())
-        shell=sdk.compare(sid,plan,at=r['at'],lease=lease)
-        check(not shell['teacher_futures']['A']['core_and_shell_damage'],'base silently changed shell')
-        shell_b=shell['teacher_futures']['B']
-        check(not shell_b['core_and_shell_damage'],'explicit removal counted as combat damage')
-        removal,=shell_b['explicit_shell_removals']
-        check((removal['row'],removal['col'],removal['hp_before'])==(5,2,4000),'shell removal missing')
-        (state/'shell.json').write_text(json.dumps(shell,indent=2)+'\n')
-        r=sdk.observe(sid)
-        plan['intervention']*=2
-        try:
-            sdk.compare(sid,plan,at=r['at'],lease=lease)
-            raise ValueError('unexpected success for two shell removals')
-        except ControlError as exc:
-            check(exc.code=='no_pumpkin' and exc.reply['returned_to_parent'],'failed recovery')
-        r=sdk.observe(sid)
-        check(r['state_hash']==parent['state_hash'],'wrong parent after known rejection')
-        check(not sdk.request('checkpoint.list',session=sid)['checkpoints'],'leaked capture')
-        reactive=json.loads((ROOT/'examples/pepper-watch.json').read_text())
-        report=sdk.compare(sid,reactive,at=r['at'],lease=lease,target=3749576708)
-        (state/'reactive.json').write_text(json.dumps(report,indent=2)+'\n')
-        a1,b1=[report['teacher_futures'][k] for k in 'AB']
-        check(a1['policy_hash']==b1['policy_hash'],'different base programs')
-        check([d['elapsed'] for d in a1['decisions'] if d['action']]==[900],'expected pepper')
-        check(not any(d['action'] for d in b1['decisions']),'unexpected pepper after freeze')
-        check(a1['continuation']['memory']['shots']==1 and b1['continuation']['memory']['shots']==0,
-              'memory shared between arms')
-        r=sdk.observe(sid)
-        saved=write('checkpoint','capture')['checkpoint']
-        r=sdk.run_policy(sid,reactive,at=r['at'],lease=lease,steps=963)
-        split=state/'split.json'
-        split.write_text(json.dumps(r,indent=2)+'\n')
-        check(r['continuation']['due']==1000,'lost pending wait')
-        reject('policy_error',sdk.run_policy,sid,reactive,at=r['at'],
-               lease=lease,arm='B',resume=r['continuation'])
-        r=sdk.run_policy(sid,reactive,at=r['at'],lease=lease,resume=r['continuation'])
-        check(r['state_hash']==a1['end_hash'] and not any(d['action'] for d in r['decisions']),
-              'continuation drift or double fire')
-        r=write('checkout',saved)
-        r=sdk.run_policy(sid,reactive,at=r['at'],lease=lease,arm='B')
-        check(r['state_hash']==b1['end_hash'],'different result from standalone intervention')
-        r=write('checkout',saved)
-        r=write('checkpoint','release',saved)
-        check(r['state_hash']==parent['state_hash'],'lost policy test root')
-        branches=cli(sock,'branch','list','-s',sid)['branches']
-        print('LLM comparison, SDK shell and failed intervention verified',r['at'],flush=True)
+        print('native actions, branches and explicit handoff verified', r['at'], flush=True)
         write('session','close')
         check(not sdk.request('session.list')['sessions'],'close failed')
     folder=state/'sessions'/sid
     events=[json.loads(x) for x in (folder/'events.jsonl').read_text().splitlines()]
     check(sum(e['request_id']=='puff' for e in events)==1,'duplicate reached native game')
     check(sum(e['request_id']=='prefix' for e in events)==1,'stale request reached native game')
-    for key in ('A','B'):
-        actions=futures[key]['events']
-        check([e['trace_sha256'] for e in actions]==[rc['trace_sha256'] for rc in receipts[key][1:]],
-              f'{key} high-level comparison diverged from manual commands')
     return {'session_id':sid,'parent':parent['boundary'],'branches':branches,'receipts':receipts,
             'shell':{'intact':intact,'shoveled':bare,'repaired':repaired},'native_events':len(events)}
 

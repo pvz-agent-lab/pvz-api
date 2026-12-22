@@ -1,9 +1,0 @@
-{
-  "version": "empty-v1",
-  "base_slots": [],
-  "horizon": 50,
-  "base": [],
-  "intervention": [
-    {"at": 0, "op": "shovel-shell", "row": 5, "col": 2}
-  ]
-}

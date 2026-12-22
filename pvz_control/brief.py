@@ -1,4 +1,4 @@
-"""Compact CLI view of the current observation only. Never feeds policy decisions."""
+"""Compact presentation of a public observation."""
 from collections import defaultdict
 
 NAMES = ('普僵 旗帜 路障 撑杆 铁桶 读报 铁门 橄榄 舞王 伴舞 鸭子 潜水 冰车 雪橇 海豚 小丑 气球 矿工 '
@@ -27,15 +27,12 @@ def brief(reply):
     roster=obs.get('zombie_types')
     extras=obs.get('preview_only_types')
     lanes=defaultdict(lambda:defaultdict(list))
-    giants=[]
     for z in obs['zombies']:
         if z['hp']<=0 or z['state'] in (1,2,3):
             continue
         kind=z['type']
         name=zombie_name(kind)
         lanes[z['lane']][name].append(round(z['x']))
-        if kind in (23,32):
-            giants.append([z['id'],z['lane'],name,round(z['x']),z['hp'],z['freeze'],int(z['hammering'])])
     threats={row:{k:[min(xs),len(xs)] for k,xs in sorted(types.items(),key=lambda kv:min(kv[1]))}
              for row,types in sorted(lanes.items())}
     hp={f"{p['row']}-{p['col']}:{p['type']}":p['hp'] for p in obs['plants']
@@ -48,5 +45,5 @@ def brief(reply):
             'preview_only_types':extras,
             'preview_only_type_names':None if extras is None else [zombie_name(k) for k in extras],
             'cd':{f"{c['slot']}-{card_name(c)}":c['cooldown'] for c in obs['cards']},
-            'lanes_nearest_x_count':threats,'giants_id_lane_type_x_hp_freeze_hammer':giants,
-            'plant_hp':hp,'core_and_shell_hp':hp}
+            'lanes_nearest_x_count':threats,
+            'plant_hp':hp}

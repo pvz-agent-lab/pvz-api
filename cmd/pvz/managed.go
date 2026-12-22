@@ -64,7 +64,11 @@ func (x *cursor) finish(r M) M {
 		}
 	}
 	delete(r, "lease")
-	x.Pending = asMap(intent["interrupted"])
+	if intent["op"] == "session.close" && r["ok"] == true {
+		x.Pending = nil
+	} else {
+		x.Pending = asMap(intent["interrupted"])
+	}
 	if e := x.save(); e != nil {
 		return merge(failure("context_save_failed", e), M{"pending_request_id": intent["id"]})
 	}
@@ -293,10 +297,16 @@ func managed(dir string, open *config, q M, name string) M {
 			return merge(failure("session_busy"), M{"session_id": x.Session, "context": dir})
 		}
 	} else if x.Session == "" && x.Pending == nil {
-		if op == "session.list" {
-			return M{"ok": true, "protocol": protocol, "sessions": []M{}}
+		if !exists(filepath.Join(dir, "service.json")) {
+			if exists(filepath.Join(dir, "state", "engine")) {
+				return failure("service_unavailable", "missing managed service configuration")
+			}
+			if op == "session.list" {
+				return M{"ok": true, "protocol": protocol, "request_id": q["request_id"], "sessions": []M{}}
+			}
+			return failure("no_active_session")
 		}
-		if op != "request.show" || !exists(filepath.Join(dir, "service.json")) {
+		if op != "session.list" && op != "session.show" && op != "observe" && op != "request.show" {
 			return failure("no_active_session")
 		}
 	} else if x.Session == "" && needsSession(op) && op != "session.close" {
@@ -307,6 +317,48 @@ func managed(dir string, open *config, q M, name string) M {
 		return failure("service_unavailable", e)
 	}
 	x.cfg = c
+	// The cursor is a client cache. An existing service may still own a game
+	// even if the local file was lost. Discovery never takes a write lease.
+	if open == nil && x.Session == "" && x.Pending == nil {
+		listing := q
+		if op != "session.list" {
+			listing = request("session.list", M{})
+		}
+		r := rpc(c.Socket, listing)
+		if r["ok"] != true {
+			return r
+		}
+		games, valid := r["sessions"].([]any)
+		if !valid {
+			return failure("invalid_session_list")
+		}
+		if len(games) == 0 {
+			if op == "request.show" {
+				r = x.read(q)
+			} else if op != "session.list" {
+				r = failure("no_active_session")
+			}
+			if e := stopService(c); e != nil {
+				r["service_cleanup_error"] = e.Error()
+			}
+			return r
+		}
+		if op == "request.show" {
+			return x.read(q)
+		}
+		if op != "session.list" {
+			if len(games) != 1 || !validSID(str(asMap(games[0])["session_id"])) {
+				return failure("ambiguous_session")
+			}
+			x.Session = str(asMap(games[0])["session_id"])
+			x.Released = true
+			q["session_id"] = x.Session
+			// Only a successful observe persists the boundary. A subsequent
+			// explicit lease.acquire is required, even after lease expiry.
+			r = x.read(q)
+		}
+		return merge(r, M{"context": dir, "socket": c.Socket, "context_missing": true})
+	}
 	if op == "session.close" && x.Pending != nil && (x.Session == "" || x.Pending["op"] == "session.close") {
 		if e := stopService(c); e != nil {
 			return merge(failure("pending_request"), M{"pending_request_id": x.Pending["id"]})

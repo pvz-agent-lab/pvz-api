@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
-import struct
 
 from .protocol import MAX_BYTES, digest, encode
 
@@ -51,15 +50,8 @@ def _validate(spec, save):
     if save is None or 'sun' in spec:
         _require(_integer(spec.get('sun'), 0, 9990), 'invalid sun')
     if save is not None:
-        _require(0x5660 <= len(save) <= _MAX_SAVE and
-                 save.startswith(bytes.fromhex('0c000000addeedfe02000000a8f6efb74c560000')) and
-                 save.endswith(bytes.fromhex('addeedfe')), 'bad EN 1051 save framing')
+        _require(0 < len(save) <= _MAX_SAVE, 'invalid save size')
         _require(hashlib.sha256(save).hexdigest() == spec.get('sha256'), 'save SHA-256 mismatch')
-        # EN 1051 serializes Board+0x164 starting at file byte 0x14. In a
-        # battle save the card chooser is gone even if wave is still zero.
-        scene, sun, total, tick, wave = struct.unpack_from('<i16xiii16xi', save, 0x53fc)
-        _require(tick == wave == 0 and total == 20, 'not_a_card_selection_save')
-        _require(scene == mode - 11 and sun == spec.get('sun', sun), 'root_mismatch')
         return
     _require(spec.get('columns', _COLUMNS) == _COLUMNS, 'unknown layout columns')
     layout = spec.get('layout')

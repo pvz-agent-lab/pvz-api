@@ -89,3 +89,78 @@ func TestManagedWriteBarrier(t *testing.T) {
 		t.Fatal("confirmed cursor not restored")
 	}
 }
+
+func TestUnavailableWorkerCannotOfferCheckpoints(t *testing.T) {
+	s := &session{
+		W: worker{SID: token()}, B: M{"generation": 1, "tick": 2, "state_version": 1, "phase": "fight"},
+		Saved: map[string]M{"cp-one": {"handle": 1}}, Branch: "b0",
+	}
+	if err := os.Mkdir(s.W.box(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.W.box())
+	for _, code := range []string{"worker_unverified", "worker_exited"} {
+		if code == "worker_exited" {
+			if err := os.WriteFile(s.W.path("finished"), []byte("done"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, op := range []string{"session.show", "observe", "checkpoint.list"} {
+			r := s.read(op)
+			if r["worker_error"] != code || r["worker_alive"] != false || r["blocked"] != true ||
+				r["checkout_allowed"] != false || r["observation"] != nil || r["checkpoints"] != nil ||
+				(op != "session.show" && r["error"] != code) {
+				t.Fatalf("%s: stale observation or restore handle: %v", op, r)
+			}
+		}
+		r := s.run(request("checkout", M{"checkpoint": "cp-one"}))
+		if r["error"] != code || r["unknown"] != false || exists(s.W.path("request-1")) {
+			t.Fatal("published a write without a verified worker", r)
+		}
+	}
+}
+
+func TestMissingConfigNotAnEmptyService(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	q := request("session.list", M{})
+	if r := managed(dir, nil, q, ""); r["ok"] != true || r["request_id"] != q["request_id"] {
+		t.Fatal(r)
+	}
+	if e := os.Mkdir(filepath.Join(dir, "state"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(dir, "state", "engine"), []byte("pvz-go-v1\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if r := managed(dir, nil, q, ""); r["error"] != "service_unavailable" || r["sessions"] != nil {
+		t.Fatal("unverified session list", r)
+	}
+}
+
+func TestCloseAfterInterruptedRequestClearsCursor(t *testing.T) {
+	dir := t.TempDir()
+	x := cursor{path: filepath.Join(dir, "go-context.json"), Session: token(), At: "1:1:0",
+		Names: map[string]string{}, Pending: M{"id": "close", "op": "session.close",
+			"interrupted": M{"id": "old", "op": "advance"}},
+	}
+	if err := x.save(); err != nil {
+		t.Fatal(err)
+	}
+	x.finish(M{"ok": true, "closed": true, "session_id": x.Session, "at": x.At})
+	if x.Pending != nil || x.Session != "" {
+		t.Fatal("close restored obsolete pending request", x)
+	}
+}
+
+func TestRejectedClosePreservesInterruptedRequest(t *testing.T) {
+	x := cursor{path: filepath.Join(t.TempDir(), "go-context.json"), Session: token(), At: "1:1:0",
+		Names: map[string]string{}, Pending: M{"id": "close", "op": "session.close", "interrupted": M{"id": "old", "op": "advance"}}}
+	x.finish(M{"ok": false, "error": "lease_expired"})
+	var saved cursor
+	if err := readPrivate(x.path, &saved); err != nil || saved.Session != x.Session || saved.Pending["id"] != "old" {
+		t.Fatal("rejected close lost interrupted request", err, saved)
+	}
+}

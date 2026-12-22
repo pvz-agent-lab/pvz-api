@@ -20,6 +20,17 @@ _EVENTS = {
 }
 _COVERAGE = {'state': ['wave', 'refresh', 'sun', 'cards', 'plants', 'zombies'],
              'events': []}
+# Only pre-action refusals from the native bridge can be certified as no-ops.
+# Unexpected codes, partial updates and unresolved requests still stop sealing.
+_REFUSALS = {
+    'commit.plant': {'card_unavailable', 'invalid_target', 'unsupported_card', 'invalid_action'},
+    'commit.shovel-shell': {'no_pumpkin', 'invalid_action'},
+    'checkpoint.capture': {'checkpoint_limit'},
+}
+
+
+def _refused(event):
+    return event['native']['code'] in _REFUSALS.get(event['op'], ())
 
 
 def _project(row):
@@ -47,8 +58,14 @@ def _reply(db, event):
     reply = json.loads(response)
     native = event['native']
     lost = native['code'] == 'game_lost'
-    if (native['code'] not in ('ok', 'game_lost', 'round_complete') or reply.get('unknown')
-            or status != ('failed' if lost else 'succeeded') or reply['ok'] != (not lost)
+    refused = _refused(event)
+    success = native['code'] in ('ok', 'round_complete')
+    if (not (success or lost or refused) or reply.get('unknown', False) is not False
+            or status != ('succeeded' if success else 'failed') or reply['ok'] is not success
+            or (refused and (reply.get('error') != native['code']
+                             or native.get('request_id') != event['request_id']
+                             or native.get('blocked') is not False
+                             or native['executed_ticks'] != 0))
             or (lost and (event['op'] != 'advance' or reply.get('error') != 'game_lost'
                           or reply.get('unknown') is not False))
             or (native['code']=='round_complete' and
@@ -158,6 +175,13 @@ def _export(writer, folder, db, events, names, scenario):
         frames = _trace(folder, event)
         proof = _receipt(event)
         name = names.get(event['branch'], event['branch'])
+        if _refused(event):
+            if (not previous or event['before'] != event['after']
+                    or proof['state_hash'] != previous['native']['state_hash']):
+                raise ValueError('rejected request changed state or has no verified parent')
+            # Keep the audit proof in the sealed header without adding an
+            # action, advancing a tip or creating a checkpoint.
+            continue
         if not previous:
             writer.branch(name)
             tip = writer.append(name, f"s{proof['seq']}", op='root', params={},
@@ -236,6 +260,10 @@ def export_native(folder, path, *, record_id, first=0, last=None, branch_names=N
         root['scenario'] = _scenario_identity(profile['scenario'])
     metadata = {'source_session_sha256': digest(profile['session_id']),
                 'first_seq': first, 'last_seq': events[-1]['native']['seq']}
+    refusals = [dict(_receipt(e), op=e['op'], tick=e['after']['tick'])
+                for e in events if _refused(e)]
+    if refusals:
+        metadata['rejections'] = refusals
     uri = (folder.parent.parent / 'journal.sqlite').resolve().as_uri() + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True)) as db:
         with Writer(path, record_id=record_id, build=build, root=root,

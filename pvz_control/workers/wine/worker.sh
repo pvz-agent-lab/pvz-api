@@ -9,30 +9,11 @@ mkdir -p "$WINEPREFIX"
 cd /tmp/pvz
 mkdir bin userdata
 cp /pkg/{libavz.dll,injector.exe,selfcheck.exe} bin/
+python3 -B /game.py
 python3 - <<'PY'
 from pathlib import Path
-from hashlib import sha256
-import struct,zipfile
-source=Path('/input.zip')
-# The game thread reads the original save through a read-only mount.
-version, mode, flags, sun, count = map(int, Path('/scenario/root.txt').read_text().splitlines()[0].split())
-if version != 1 or not 11 <= mode <= 15:
-    raise ValueError('invalid root')
-if count == -1:
-    raw = Path('/scenario/game.dat').read_bytes()
-    if (len(raw) < 0x5660 or len(raw) > 16*1024*1024 or
-            raw[:20] != bytes.fromhex('0c000000addeedfe02000000a8f6efb74c560000') or
-            raw[-4:] != bytes.fromhex('addeedfe')):
-        raise ValueError('unexpected save format')
-if sha256(source.read_bytes()).hexdigest()!='952094b4692b32b00430ced621b76271753cbec731d6d395c812046551f7120e':
-    raise ValueError('unknown game archive')
-with zipfile.ZipFile(source) as archive:
-    for name in ('PlantsVsZombies.exe','bass.dll','main.pak','properties/partner.xml','properties/partner.xml.sig','properties/partner_logo.jpg'):
-        path=Path(name)
-        path.parent.mkdir(exist_ok=True)
-        path.write_bytes(archive.read('Plants vs. Zombies 1.0.0.1051 EN/'+name))
-if sha256(Path('PlantsVsZombies.exe').read_bytes()).hexdigest()!='5d8a46a2ba095c8539693234dc88da4c2c2ef901a404020721a49c5beaac0eab':
-    raise ValueError('unknown executable')
+import struct
+# AvZ validates the read-only scenario before invoking the game's loader.
 Path('userdata/users.dat').write_bytes(struct.pack('<ihh7sii',14,1,7,b'ABProbe',1,1))
 a=[12,1,1000,2]+[0]*100+[1]*9+[0]*71+[0]*300
 a[125]=4

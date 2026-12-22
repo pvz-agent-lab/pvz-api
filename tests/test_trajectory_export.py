@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,17 @@ from pvz_control.trajectory.export_native import export_native
 
 
 class PublicSamples(unittest.TestCase):
+    def test_reader_without_online_or_strategy_modules(self):
+        # Run outside this process's import cache.
+        subprocess.run([sys.executable, '-B', '-c', """
+import sys
+for name in ('client', 'policies', 'tactics'):
+    sys.modules['pvz_control.' + name] = None
+from pvz_control.trajectory import Recording
+r = Recording.open('tests/fixtures/trajectory/hammer.pvz')
+assert r.branch_ids == ('root', 'keep', 'shovel')
+"""], check=True, cwd=TESTS.parent)
+
     def test_recovery(self):
         recording = Recording.open(FIXTURES / 'recovery.pvz')
         loss, adjusted = recording.branch('b0'), recording.branch('b1')
@@ -89,13 +101,13 @@ class NativeExport(unittest.TestCase):
         self.add('advance', 'advance', {'ticks': 1}, 2)
         self.db.commit()
 
-    def add(self, op, kind, params, tick):
+    def add(self, op, kind, params, tick, *, refusal=None, sun=99):
         seq = len(self.events)
         before = self.events[-1]['after'] if seq else None
         branch = 'b0' if seq < 3 else 'b1'
         after = dict(tick=tick, state_version=tick-1, generation=1 if seq < 3 else 2,
                      phase='fight', session_id='test')
-        row = dict(tick=tick, n=int(op == 'advance'), event=kind, ui=3, wave=1, sun=99,
+        row = dict(tick=tick, n=int(op == 'advance'), event=kind, ui=3, wave=1, sun=sun,
                    refresh=50, cards=[], plants=[], zombies=[], mt='private-rng')
         raw = encode(row) + b'\n'
         trace = f'{seq:06d}.jsonl.gz'
@@ -107,10 +119,50 @@ class NativeExport(unittest.TestCase):
         self.events.append(dict(**common, after=after, op=op, params=params, native=native))
         reply = dict(**common, ok=True, boundary=after, receipt=native, lease='private-lease',
                      state_hash=native['state_hash'])
-        if op == 'checkpoint.capture':
+        if refusal:
+            native.update(code=refusal, request_id=common['request_id'], blocked=False)
+            reply.update(ok=False, error=refusal)
+        elif op == 'checkpoint.capture':
             reply['checkpoint'] = 'private-handle'
-        self.db.execute("INSERT INTO requests VALUES(?,?,'test','succeeded',?)",
-                        (common['request_id'], op, json.dumps(reply)))
+        self.db.execute("INSERT INTO requests VALUES(?,?,'test',?,?)",
+                        (common['request_id'], op, 'failed' if refusal else 'succeeded', json.dumps(reply)))
+
+    def test_verified_refusals_are_not_actions(self):
+        self.add('commit.plant', 'plant', dict(slot=1, row=1, col=4), 2, refusal='invalid_target')
+        self.add('commit.shovel-shell', 'shovel', dict(row=1, col=4), 2, refusal='no_pumpkin')
+        self.add('advance', 'advance', dict(ticks=1), 3)
+        self.db.commit()
+        self.export()
+        recording = Recording.open(self.path)
+        audit = recording.header['metadata']['rejections']
+        self.assertEqual([(r['seq'], r['code']) for r in audit],
+                         [(5, 'invalid_target'), (6, 'no_pumpkin')])
+        self.assertEqual(list(recording.branch('b1').actions()), [])
+        self.assertEqual(recording.branch('b1').tip, FrameRef('test', 's7', 1))
+        self.assertNotIn(b'private-', gzip.decompress(self.path.read_bytes()))
+
+    def test_refusal_cannot_hide_changed_state(self):
+        self.add('commit.plant', 'plant', dict(slot=1, row=1, col=4), 2,
+                 refusal='card_unavailable', sun=49)
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, 'changed state'):
+            self.export()
+        self.assert_unsealed()
+
+    def test_unconfirmed_or_wrong_refusal_is_not_skipped(self):
+        for i, (reason, status) in enumerate([('card_unavailable', 'unknown'),
+                                               ('unconfirmed_action', 'failed'),
+                                               ('no_pumpkin', 'failed')]):
+            with self.subTest(reason=reason):
+                self.path = self.path.with_name(f'bad-{i}.pvz')
+                self.events = self.events[:5]
+                self.db.execute("DELETE FROM requests WHERE id='private-5'")
+                self.add('commit.plant', 'plant', dict(slot=1, row=1, col=4), 2, refusal=reason)
+                self.db.execute("UPDATE requests SET status=? WHERE id='private-5'", (status,))
+                self.db.commit()
+                with self.assertRaisesRegex(ValueError, 'unconfirmed'):
+                    self.export()
+                self.assert_unsealed()
 
     def export(self):
         (self.session / 'events.jsonl').write_bytes(b''.join(encode(e)+b'\n' for e in self.events))

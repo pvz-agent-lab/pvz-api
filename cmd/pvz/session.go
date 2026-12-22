@@ -24,10 +24,71 @@ type session struct {
 
 func (s *session) active() bool { return s.lease != "" && time.Now().Before(s.expires) }
 func (s *session) info() M {
+	return s.describe(s.unavailable())
+}
+
+// Verify the same physical facts on normal probes and on daemon recovery.
+// Logical branch names belong to the journal and are not native identifiers.
+func (s *session) matchNative(status, row M) error {
+	seq, okSeq := integer(status["seq"])
+	generation, okGen := integer(status["generation"])
+	version, okVersion := integer(status["version"])
+	tick, okTick := integer(row["tick"])
+	if !okSeq || !okGen || !okVersion || !okTick ||
+		status["instance"] != s.W.Instance || seq != s.W.Seq || status["last_request"] != s.W.Last ||
+		generation != num(s.B["generation"]) || version != num(s.B["state_version"]) ||
+		tick != num(s.B["tick"]) || stateHash(row) != s.Hash || status["blocked"] != (s.B["phase"] != "fight") {
+		return fmt.Errorf("live worker differs from journal")
+	}
+	handles, ok := status["handles"].([]any)
+	if !ok || len(handles) != len(s.Saved) {
+		return fmt.Errorf("checkpoint count mismatch")
+	}
+	expected := make(map[int]bool, len(s.Saved))
+	for _, cp := range s.Saved {
+		expected[num(cp["handle"])] = true
+	}
+	for _, v := range handles {
+		id, valid := integer(v)
+		if !valid || id <= 0 || !expected[id] {
+			return fmt.Errorf("checkpoint mismatch")
+		}
+		delete(expected, id)
+	}
+	return nil
+}
+
+func (s *session) unavailable() string {
+	w := &s.W
+	if w.exited || exists(w.path("finished")) {
+		return "worker_exited"
+	}
+	if s.Blocked {
+		return "worker_blocked"
+	}
+	if w.Container == "" || w.Instance == "" {
+		return "worker_unverified"
+	}
+	// Dispatch is serialized: the game must be idle at this point.
+	status, row, err := w.challenge(time.Second)
+	if err != nil {
+		return w.failedProbe(err)
+	}
+	if s.matchNative(status, row) != nil {
+		return "worker_unverified"
+	}
+	return ""
+}
+
+func (s *session) describe(problem string) M {
 	phase := s.B["phase"]
+	alive := problem == ""
 	m := M{"session_id": s.W.SID, "worker_id": s.W.name(), "instance_id": s.W.Instance, "container_id": s.W.Container, "prefix_id": "prefix-" + s.W.SID,
 		"branch": s.Branch, "at": position(s.B), "boundary": s.B, "scenario": s.Scenario, "flags": s.Root["flags"], "state_hash": s.Hash,
-		"lease_active": s.active(), "worker_alive": !exists(s.W.path("finished")), "blocked": s.Blocked || phase != "fight", "checkout_allowed": !s.Blocked && phase != "round_complete" && len(s.Saved) > 0}
+		"lease_active": s.active(), "worker_alive": alive, "blocked": !alive || s.Blocked || phase != "fight", "checkout_allowed": alive && !s.Blocked && phase != "round_complete" && len(s.Saved) > 0}
+	if !alive {
+		m["worker_error"] = problem
+	}
 	if phase == "round_complete" {
 		m["outcome"] = phase
 		m["previous_flags"] = s.Root["flags"]
@@ -70,14 +131,13 @@ func (s *session) auth(q M) string {
 }
 func (s *session) read(op string) M {
 	info := s.info()
+	if problem := str(info["worker_error"]); problem != "" && (op == "observe" || op == "checkpoint.list") {
+		return merge(info, failure(problem))
+	}
 	switch op {
+	case "session.show":
+		s.W.Archive.report(info)
 	case "observe":
-		if s.Blocked {
-			return failure("worker_blocked")
-		}
-		if info["worker_alive"] != true {
-			return failure("worker_exited")
-		}
 		info["observation"] = observe(s)
 	case "branch.list":
 		info["branches"] = s.Branches
@@ -135,6 +195,11 @@ func (s *session) run(q M) M {
 		}
 	default:
 		return failure("unknown_method")
+	}
+	if problem := s.unavailable(); problem != "" {
+		// Nothing has been published to the mailbox. Keep close and lease
+		// operations available so an expired owner can still clean up.
+		return merge(s.describe(problem), failure(problem), M{"unknown": false})
 	}
 	if err := s.W.send(command, s.B, args, id); err != nil {
 		return s.unknown(err)
@@ -213,6 +278,7 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 			s.Root = r
 			s.Scenario = asMap(p["scenario"])
 			extra["seed"] = p["seed"]
+			s.W.Archive.report(extra)
 			if !recovered {
 				extra = merge(extra, s.grant(str(q["request_id"])))
 			}
@@ -270,5 +336,7 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 	if e := s.event(q, before, r); e != nil {
 		return s.unknown(e)
 	}
-	return merge(s.info(), M{"before": before, "receipt": r}, extra)
+	// The just-verified native reply attests to this boundary. A cached
+	// receipt must describe that instant, not a later Docker probe.
+	return merge(s.describe(""), M{"before": before, "receipt": r}, extra)
 }

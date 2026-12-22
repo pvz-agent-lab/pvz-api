@@ -100,11 +100,3 @@ class Client:
 
     def query(self, rid):
         return self.request('request.show',id=rid)
-
-    def compare(self, session, plan, *, at, lease, target=0):
-        from .tactics import compare
-        return compare(self,session,plan,at=at,lease=lease,target=target)
-
-    def run_policy(self, session, plan, *, at, lease, arm='A', steps=None, resume=None):
-        from .tactics import run_policy
-        return run_policy(self,session,plan,at=at,lease=lease,arm=arm,steps=steps,resume=resume)

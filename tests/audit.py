@@ -56,23 +56,10 @@ def audit(root):
         if e['op']=='checkout':
             require(e['before']['generation']+1==prior['generation'],'generation not advanced')
             require(prior['state_version']==0 and r['state_hash'] in states.values(),'bad restore')
-    for name in ('comparison','shell'):
-        report=json.loads((root/(name+'.json')).read_text())
-        require(report['returned_to_parent'] and report['session_id']==sid,'comparison incomplete')
-        future=report['teacher_futures']
-        for k in ('A','B'):
-            branch=future[k]
-            for event in branch['events']:
-                original=seen[event['request_id']]
-                require(original['branch']==branch['branch'] and original['op']==event['op']
-                        and original['params']==event['params']
-                        and original['native']['trace_sha256']==event['trace_sha256'],'receipt mismatch')
-            require(original['native']['state_hash']==branch['end_hash'],'branch end')
-            require(original['after']['tick']==future['parent']['tick']+future['plan']['horizon'],'horizon')
-        if name=='comparison':
-            for k in ('A','B'):
-                require([e['trace_sha256'] for e in future[k]['events']]==
-                        [r['trace_sha256'] for r in result['receipts'][k][1:]],'manual vs compare')
+    for arm in ('prefix', 'A', 'B'):
+        for proof in result['receipts'][arm]:
+            original=events[proof['seq']]
+            require(original['native']==proof, 'recorded receipt mismatch')
     return {'verified_native_events':len(events),'session_id':sid,'final_boundary':prior,
             'reported_P0_comparisons':result['compared_boundaries']}
 

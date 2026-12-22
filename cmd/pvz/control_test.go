@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -27,6 +28,29 @@ func TestFraming(t *testing.T) {
 	for _, bad := range [][]byte{{0, 0, 0, 0}, {1, 0, 32, 0}, raw[:len(raw)-1]} {
 		if _, err = receive(bytes.NewReader(bad)); err == nil {
 			t.Fatal("invalid frame accepted")
+		}
+	}
+}
+
+func TestArchiveNotice(t *testing.T) {
+	a := archiveIdentity{Actual: sha([]byte("repacked")), Reference: sha([]byte("release"))}
+	s := session{W: worker{SID: token(), Archive: a}}
+	var recovered session
+	if err := json.Unmarshal(encode(s), &recovered); err != nil {
+		t.Fatal(err)
+	}
+	reply := recovered.read("session.show")
+	notices, ok := reply["warnings"].([]M)
+	if !ok || len(notices) != 1 || notices[0]["code"] != "archive_sha256_mismatch" ||
+		notices[0]["actual"] != a.Actual || notices[0]["expected"] != a.Reference ||
+		reply["archive_sha256"] != a.Actual {
+		t.Fatal("missing archive provenance", reply)
+	}
+	for _, ref := range []string{"", a.Actual} {
+		r := M{}
+		archiveIdentity{Actual: a.Actual, Reference: ref}.report(r)
+		if r["warnings"] != nil || r["archive_sha256"] != a.Actual {
+			t.Fatal("unexpected warning", r)
 		}
 	}
 }
@@ -124,5 +148,24 @@ func TestPrivateState(t *testing.T) {
 	}
 	if _, e = openBackend(config{State: dir}); e == nil || errors.Is(e, os.ErrNotExist) {
 		t.Fatal("legacy database accepted")
+	}
+}
+
+func TestObservationCarriesStateWithoutTacticalInterpretation(t *testing.T) {
+	s := &session{
+		Row:  M{"zombies": []any{[]any{55, 2, 23, 0, 0, 0, 210, 0, 0, 70, 0, 0}}},
+		Root: M{},
+	}
+	observation, err := decode(encode(observe(s)))
+	if err != nil || len(list(observation["zombies"])) != 1 {
+		t.Fatal("missing observation", err)
+	}
+	z := asMap(list(observation["zombies"])[0])
+	if _, inferred := z["hammering"]; inferred || num(z["state"]) != 70 || num(z["id"]) != 55 {
+		t.Fatal("observation must expose raw state and identity", z)
+	}
+	result := brief(M{"observation": observation, "boundary": M{"phase": "fight"}})
+	if result["giants_id_lane_type_x_hp_freeze_hammer"] != nil || result["lanes_nearest_x_count"] == nil {
+		t.Fatal("unexpected special case in the compact display")
 	}
 }

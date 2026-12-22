@@ -56,6 +56,9 @@ def exercise(game, manifest, state):
                 os.close(fd)
 
         resumed = call("observe")
+        status = call("session", "show")
+        for key in ("archive_sha256", "warnings"):
+            check(status.get(key) == created.get(key), "changed game provenance: " + key)
         for key in ("session_id","instance_id","container_id","state_hash","branch","at"):
             check(trial[key]==resumed[key], "mismatched "+key)
         with Client(endpoint) as c:

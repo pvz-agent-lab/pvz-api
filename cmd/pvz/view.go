@@ -25,7 +25,7 @@ func observe(s *session) M {
 	}
 	for _, v := range list(row["zombies"]) {
 		z := list(v)
-		zombies = append(zombies, M{"id": z[0], "lane": z[1], "type": z[2], "x": float64(math.Float32frombits(uint32(num(z[3])))), "hp": z[6], "state": z[9], "hammering": num(z[9]) == 70, "freeze": z[11]})
+		zombies = append(zombies, M{"id": z[0], "lane": z[1], "type": z[2], "x": float64(math.Float32frombits(uint32(num(z[3])))), "hp": z[6], "state": z[9], "freeze": z[11]})
 	}
 	return M{"wave": row["wave"], "sun": row["sun"], "refresh": row["refresh"], "zombie_types": s.Root["zombie_types"], "preview_only_types": s.Root["preview_only_types"], "cards": cards, "plants": plants, "zombies": zombies}
 }
@@ -52,7 +52,7 @@ func rosterNames(v any) any {
 }
 func brief(reply M) M {
 	result := M{}
-	for _, key := range []string{"protocol", "ok", "session_id", "branch", "at", "flags", "request_id", "lease_active", "pending_request_id"} {
+	for _, key := range []string{"protocol", "ok", "session_id", "branch", "at", "flags", "request_id", "lease_active", "pending_request_id", "worker_alive", "checkout_allowed", "blocked", "outcome", "context_missing"} {
 		if v, exists := reply[key]; exists {
 			result[key] = v
 		}
@@ -80,7 +80,6 @@ func brief(reply M) M {
 		cd[fmt.Sprint(c["slot"], "-", label)] = c["cooldown"]
 	}
 	threats := map[string]map[string][2]int{}
-	giants := [][]any{}
 	for _, x := range list(obs["zombies"]) {
 		z := asMap(x)
 		st := num(z["state"])
@@ -101,18 +100,9 @@ func brief(reply M) M {
 		}
 		pair[1]++
 		threats[lane][label] = pair
-		if kind == 23 || kind == 32 {
-			hammer := 0
-			if z["hammering"] == true {
-				hammer = 1
-			}
-			giants = append(giants, []any{z["id"], z["lane"], label, pos, z["hp"], z["freeze"], hammer})
-		}
 	}
 	result["plant_hp"] = hp
-	result["core_and_shell_hp"] = hp
 	result["cd"] = cd
 	result["lanes_nearest_x_count"] = threats
-	result["giants_id_lane_type_x_hp_freeze_hammer"] = giants
 	return result
 }

@@ -18,21 +18,60 @@ import (
 	"time"
 )
 
-const archiveSHA = "952094b4692b32b00430ced621b76271753cbec731d6d395c812046551f7120e"
-
 var gone = errors.New("worker no longer running")
+var responseTimeout = errors.New("worker response timeout")
+
+// The image supplies a reference fingerprint for reproducibility. Only the
+// Worker knows which executable and libraries it can run.
+type archiveIdentity struct {
+	Actual    string `json:"archive_sha256"`
+	Reference string `json:"reference_archive_sha256,omitempty"`
+}
+
+func (a archiveIdentity) report(reply M) {
+	if a.Actual == "" {
+		return
+	}
+	reply["archive_sha256"] = a.Actual
+	if a.Reference != "" && a.Actual != a.Reference {
+		reply["warnings"] = []M{{
+			"code": "archive_sha256_mismatch", "expected": a.Reference, "actual": a.Actual,
+			"message": "Game ZIP differs from the reference package. Keep this archive for replay.",
+		}}
+	}
+}
 
 type worker struct {
 	SID, Container, Instance, Last string
 	Seq                            int
+	Archive                        archiveIdentity
 	folder                         string
+	exited                         bool
 }
 
 func (w *worker) name() string         { return "pvz-live-" + w.SID }
 func (w *worker) box() string          { return filepath.Join("/var/tmp", w.name()) }
 func (w *worker) path(s string) string { return filepath.Join(w.box(), s) }
+
+// Only diagnose a missing response with Docker. Container presence by itself
+// cannot attest to the game thread or its current boundary.
+func (w *worker) failedProbe(err error) string {
+	if errors.Is(err, responseTimeout) {
+		_, err = dockerWithin(2*time.Second, "container", "inspect", w.Container, "--format", "{{.Id}}")
+	}
+	if errors.Is(err, gone) || exists(w.path("finished")) {
+		w.exited = true
+		return "worker_exited"
+	}
+	return "worker_unverified"
+}
+
 func docker(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+	return dockerWithin(50*time.Second, args...)
+}
+
+func dockerWithin(timeout time.Duration, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	p := exec.CommandContext(ctx, "docker", args...)
 	out, e := p.Output()
@@ -94,28 +133,34 @@ func (w *worker) wait(path string, timeout time.Duration) error {
 	probe := time.Now().Add(2 * time.Second)
 	for !exists(path) {
 		if exists(w.path("finished")) {
-			return errors.New("worker exited")
+			return gone
 		}
 		if time.Now().After(deadline) {
-			return errors.New("worker response timeout")
+			return responseTimeout
 		}
-		if time.Now().After(probe) {
+		// Before the first receipt a failed launch may leave no exit marker.
+		// In battle a slow advance must not require the Docker CLI.
+		if w.Instance == "" && time.Now().After(probe) {
 			if e := w.verify(); e != nil {
 				return e
 			}
 			probe = time.Now().Add(2 * time.Second)
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(3 * time.Millisecond)
 	}
 	return nil
 }
 func (w *worker) inspect() (M, M, error) {
+	// During recovery a command may still be executing.
+	return w.challenge(60 * time.Second)
+}
+func (w *worker) challenge(timeout time.Duration) (M, M, error) {
 	nonce := token()
 	file := w.path("status-" + nonce)
 	if e := atomicFile(w.path("inspect"), []byte(nonce)); e != nil {
 		return nil, nil, e
 	}
-	if e := w.wait(file, 60*time.Second); e != nil {
+	if e := w.wait(file, timeout); e != nil {
 		return nil, nil, e
 	}
 	raw, e := os.ReadFile(file)
@@ -125,7 +170,7 @@ func (w *worker) inspect() (M, M, error) {
 	os.Remove(file)
 	lines := bytes.Split(bytes.TrimSpace(raw), []byte{'\n'})
 	status, e := decode(lines[len(lines)-1])
-	if e != nil || status["nonce"] != nonce || str(status["instance"]) == "" || w.Instance != "" && status["instance"] != w.Instance {
+	if e != nil || len(lines) > 2 || status["nonce"] != nonce || str(status["instance"]) == "" || w.Instance != "" && status["instance"] != w.Instance {
 		return nil, nil, errors.New("invalid game instance")
 	}
 	w.Instance = str(status["instance"])
@@ -286,8 +331,8 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 	h := sha256.New()
 	_, e = io.Copy(h, archive)
 	archive.Close()
-	if e != nil || fmt.Sprintf("%x", h.Sum(nil)) != archiveSHA {
-		return nil, nil, errors.New("use the supported EN 1051 archive")
+	if e != nil {
+		return nil, nil, fmt.Errorf("read game archive: %w", e)
 	}
 	image, e := docker("image", "inspect", cfg.Image, "--format", "{{.Id}} {{json .Config.Labels}}")
 	if e != nil {
@@ -295,9 +340,11 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 	}
 	id, raw, _ := strings.Cut(image, " ")
 	var labels map[string]string
-	if !strings.HasPrefix(id, "sha256:") || json.Unmarshal([]byte(raw), &labels) != nil || labels["lab.pvz.runtime"] != "files-v2" {
+	if !strings.HasPrefix(id, "sha256:") || json.Unmarshal([]byte(raw), &labels) != nil ||
+		(labels["lab.pvz.runtime"] != "files-v2" && labels["lab.pvz.runtime"] != "files-v3") {
 		return nil, nil, errors.New("incompatible worker image")
 	}
+	w.Archive = archiveIdentity{Actual: fmt.Sprintf("%x", h.Sum(nil)), Reference: labels["lab.pvz.archive-sha256"]}
 	binaries := M{}
 	for _, l := range strings.FieldsFunc(labels["lab.pvz.checksums"], func(c rune) bool { return c == '\n' || c == ';' }) {
 		parts := strings.Fields(l)
@@ -315,7 +362,8 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 	if e = sc.stage(root); e != nil {
 		return nil, nil, e
 	}
-	profile := M{"session_id": w.SID, "worker_id": w.name(), "prefix_id": "prefix-" + w.SID, "seed": seed, "archive_sha256": archiveSHA,
+	profile := M{"session_id": w.SID, "worker_id": w.name(), "prefix_id": "prefix-" + w.SID, "seed": seed,
+		"archive_sha256": w.Archive.Actual, "reference_archive_sha256": w.Archive.Reference,
 		"image": id, "avz_revision": labels["lab.pvz.avz"], "binaries": binaries, "profile": "EN-1051/controlled-fight/2", "scenario": sc.identity,
 		"launcher_sha256": binaries["worker.sh"], "fp": "masked-clear-v1", "base": "explicit-only"}
 	if e = atomicFile(filepath.Join(w.folder, "profile.json"), encode(profile)); e != nil {
@@ -325,6 +373,7 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 		return nil, nil, e
 	}
 	cid, e := docker("run", "--pull=never", "--rm", "--network", "none", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+		"--env", "PVZ_INPUT_SHA256="+w.Archive.Actual,
 		"--env", "HOME=/tmp/pvz", "--env", "USER=game", "--env", "LOGNAME=game", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--detach", "--name", w.name(), "--label", "lab.pvz.session="+w.SID, "--label", "lab.pvz.endpoint=files-v2", "--shm-size", "256m",
 		"-v", cfg.Game+":/input.zip:ro", "-v", w.box()+":/out", "-v", root+":/scenario:ro", id,
@@ -333,11 +382,14 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 		return nil, nil, e
 	}
 	w.Container = cid
-	if e = w.verify(); e != nil {
-		return nil, nil, e
+	var r, row M
+	if e = w.verify(); e == nil {
+		r, row, e = w.receive(0, "root")
 	}
-	r, row, e := w.receive(0, "root")
 	if e != nil {
+		if reason, err := os.ReadFile(w.path("archive-error")); err == nil {
+			return nil, nil, fmt.Errorf("game archive: %s", strings.TrimSpace(string(reason)))
+		}
 		if reason, err := os.ReadFile(w.path("finished")); err == nil {
 			return nil, nil, fmt.Errorf("root rejected: %s", strings.TrimSpace(string(reason)))
 		}

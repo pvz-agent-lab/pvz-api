@@ -1,49 +1,32 @@
 # PvZ API
 
-PvZ API 为原版《植物大战僵尸》增加进程外编程接口。人和 LLM Agent 可以用 Go CLI（`pvz`）开局、观察、种植、推进和回档。程序和强化学习环境可以用 Python SDK 操作同一局。CLI 退出后，游戏停在上一次确认的边界，等待下一次操作。
+通过命令行或 Python 控制原版《植物大战僵尸》。游戏会等你思考，只有显式推进才走时。下面用独立的雾夜两仪存档，从 **2022 旗、9990 阳光、随机种子** 开始一轮。
 
-两个客户端分别连接同一局的会话控制器（Session Controller）。控制器管理写权限、分支和请求回执。游戏内的 [AvZ fork](https://github.com/pvz-agent-lab/avz) 负责在原版游戏线程执行操作、控制随机状态和恢复检查点。只用 CLI 无需安装 Python。详见[架构和协议边界](https://github.com/pvz-agent-lab/design/blob/main/repos/pvz-api/README.md)。
+## 在 WSL2 安装
 
-**更名兼容性**　仓库由 `pvz-control` 更名为 `pvz-api`。命令仍为 `pvz`，Python 发行包仍为 `pvz-control`（导入 `pvz_control`），协议仍为 `pvz-control.v1`。原来的上下文目录和 v0.2.0 下载校验值不变。
-
-**[下载 v0.2.0](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.2.0)** · [安装脚本](install.sh) · [场景、交接与开发说明](scenarios.md) · [离线轨迹](trajectory.md)
-
-## 1. 准备
-
-- 使用 **Linux x86-64** 或 Windows 下的 **WSL2 x86-64**。以下命令在同一个 Linux 用户下运行，Windows 用户先打开 WSL 终端。需要 Bash、curl、tar、sha256sum、install 和可用的本机 Docker Engine。用 `docker info` 确认可访问引擎。建议在 Linux 家目录操作。
-- 请自行提供受支持的原版 PC 英文 1.0.0.1051 游戏压缩包。程序校验压缩包及游戏版本，游戏只读挂载，另建临时用户档。发布物不含游戏、个人存档或游戏获取工具。
-- 宿主无需安装 Python、Go、Wine、MinGW 或 AvZ。安装脚本下载约 7.7 MiB 的可执行文件、约 643 MiB 的预构建镜像和独立的雾夜两仪场景。已有同版本镜像时会复用，建议预留 5 GiB 磁盘空间及额外的对局记录空间。
-
-## 2. 安装并开始第一局
-
-先将 `GAME_ZIP` 改为自己的实际路径。Windows 的 C 盘路径在 WSL 中通常以 `/mnt/c/` 开头。校验通过后再运行安装脚本。安装目录必须是新目录。
+使用 **x86-64 WSL2 或 Linux**，在同一个 Linux 用户下操作。需要 Bash、curl、常用 Linux 命令和本机 Docker（`docker info` 可用）。准备好自己的原版英文 **1.0.0.1051 ZIP**，无需解压。发行包不含游戏。首次下载约 651 MiB，建议留出 5 GiB 空间。
 
 ```bash
-export GAME_ZIP="/mnt/c/Users/你的用户名/Downloads/Plants_vs._Zombies_1.0.0.1051_EN.zip"
-printf '952094b4692b32b00430ced621b76271753cbec731d6d395c812046551f7120e  %s\n' "$GAME_ZIP" | sha256sum -c -
+curl -fsSL --retry 3 https://github.com/pvz-agent-lab/pvz-api/releases/download/v0.3.0/install.sh | bash
 ```
 
-```bash
-curl -fLsS --retry 3 https://github.com/pvz-agent-lab/pvz-api/releases/download/v0.2.0/install.sh -o install-pvz.sh
-echo '1a50bb7c244b56d99871f28ca19c3df2c798f7d4dbbd2aa6385fcc64429c3e03  install-pvz.sh' | sha256sum -c - && bash install-pvz.sh "$HOME/pvz-0.2.0"
-```
+出现 `"ok":true` 和 `"version":"0.3.0"` 即安装完成。安装器会校验 CLI、Worker 镜像和场景，重复运行可复用同版安装。无需克隆仓库、编译、安装 Python 或手动启动服务。
 
-进入安装目录，运行程序。每条命令都输出 JSON。开局后看到 `ok=true`、`flags=2022` 和 `boundary.phase=fight` 即可操作。保存返回的 `seed` 和 `context`，方便复现和跨目录接回。
+## 开始第一局
+
+把下面的 ZIP 换成实际的 WSL 绝对路径。**已有对局时跳过 play，直接 observe。** 每次新开终端或调用独立 shell，先回到这个目录。
 
 ```bash
-cd "$HOME/pvz-0.2.0"
-./pvz version
-./pvz play --game "$GAME_ZIP" --scenario fe-liangyi/scenarios/2022/scenario.json --seed random
+cd "$HOME/pvz-0.3.0"
+./pvz play --game "/mnt/c/Users/你的用户名/Downloads/Plants_vs._Zombies_1.0.0.1051_EN.zip" --scenario fe-liangyi/scenarios/2022/scenario.json --seed random
 ./pvz observe --brief
 ```
 
-`play` 自动启动私有服务和独立游戏。当前场景从雾夜无尽 2022 旗、9990 阳光开始，按清单自动选卡。开局明牌看 `zombie_type_names`，额外预览对象看 `preview_only_type_names`，在场威胁看 `lanes_nearest_x_count`。完整 `observe` 提供每株植物、僵尸实例和卡槽状态。
+- `play` 返回 `ok=true`、`flags=2022`、`boundary.phase=fight`。记下 `seed` 和 `context`，场景已自动选卡。
+- `observe --brief` 直接读顶层 `phase`、`wave`、`sun`、`cd`、`plant_hp`。`zombie_type_names` 是选卡时明牌，`preview_only_type_names` 是额外展示模型。用 `./pvz observe` 查看在场僵尸和植物实例。
+- 目标是收到 **`outcome=round_complete` 且 `flags=2024`**。每步核对 JSON 再决策。结束时用 `./pvz close` 释放本局。关闭会失去内存检查点。
 
-## 3. 让 Agent 接着打
-
-给 Agent 安装目录和下列任务即可。若已经创建会话，请它从 observe 开始。独立进程只要使用同一用户和工作目录就能继续，不用手动保管写租约。切换目录时可设置 `PVZ_CONTEXT` 为开局返回的绝对路径。
-
-> 从当前开局尽量守住 12 格核心，尝试完成一轮。只通过 pvz 操作游戏。可以保存、试招和回退。注意区分试算与实际选定的路线，每步检查 JSON。遇到未知回执先核对原请求。结束时报告种子、实际旗数、波次、阳光、阵损和关键选择，显式关闭专用会话。
+## 试招和回档
 
 例如从新局试一次冰。前一步成功且仍在战斗时才能继续。时间只随显式推进变化，种植本身不推进时钟。
 
@@ -67,15 +50,24 @@ cd "$HOME/pvz-0.2.0"
 - 从 2022 旗进入第 20 波仍在战斗。确认完成一轮时返回 `outcome=round_complete`、`previous_flags=2022`、`flags=2024`。此时可以观察或关闭，暂不支持继续下一轮或回退上一轮。
 - 控制服务退出后下一次调用会尝试接回仍存活的 Worker。遇到 `pending_request`，用 `./pvz session show` 或 `./pvz session list` 取得 `pending_request_id`，再运行 `./pvz request show ID` 核对。不要换 ID 重试结果不明的写操作。
 - 用 `./pvz close` 结束本局并释放自己的服务，`./pvz session list` 应为空。关闭终端不会自动回收游戏。
+- 同时最多保存 16 份检查点。遇到 `checkpoint_limit`，先用 `./pvz checkpoint list` 核对，再显式释放不再需要的检查点。已记录的分支不会被删除。
 
-## 4. 版本与安装问题
+## 遇到问题
 
 | 现象 | 处理 |
 | --- | --- |
-| Docker 不可访问 | 在当前 Linux 终端检查 `docker info`，使用本机可访问同一文件系统的 Docker Engine。 |
-| 游戏压缩包校验失败 | 对照上面的 SHA-256。程序只接受指定的英文 1051 包，其他版本或重新打包的文件不会通过。 |
-| 找不到当前局 | 回到开局时的目录，或显式传 `./pvz --context DIR session show`。先检查会话，避免误开新局。 |
-| 其他客户端已推进 | `stale_observation` 或 `stale_generation` 表示旧决定不能直接提交。先 `observe` 再决策。 |
-| 下载大文件受限 | 在其他机器下载 release 中的 install.sh、pvz-linux-amd64、fe-liangyi-2022.tar.gz 和 pvz-worker-wine-linux-amd64.tar.gz 放在同一目录，再运行 `PVZ_ASSETS="$PWD" bash install.sh "$HOME/pvz-0.2.0"`。另有 [Worker 构建备选方案](scenarios.md#镜像与构建)。 |
+| Docker 不可访问 | 在同一个 WSL 终端检查 `docker info`，确保本机引擎可以挂载 WSL 文件。 |
+| 游戏包警告 | `archive_sha256_mismatch` 表示整包摘要不同。`ok=true` 时可继续。缺件、重复或不兼容的二进制会阻止开局。 |
+| 找不到对局 | 回到原目录，用 `./pvz session show` 核对，或传 `./pvz --context DIR session show`。 |
+| 其他客户端已推进 | 遇到 `stale_observation` 或 `stale_generation`，先观察再决策。 |
+| 下载受限 | 从[发行页](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.0)取得 install.sh、pvz-linux-amd64、fe-liangyi-2022.tar.gz 和 pvz-worker-wine-linux-amd64.tar.gz，放在同一目录执行 `PVZ_ASSETS="$PWD" bash install.sh`。 |
 
-Go 版使用独立状态目录，不自动升级旧服务的活动局。请在原服务上完成或关闭旧局再切换。显式场景输入、单动作、回档、请求查询和会话管理均在 Go 中运行。可选的 Python SDK 保留 `Client.compare`、`Client.run_policy` 和离线轨迹工具，详见[接口说明](scenarios.md)。
+## 其他场景和开发
+
+只需运行时可下载 [install.sh](install.sh) 后执行 `bash install.sh --runtime-only "$HOME/pvz-runtime"`，开局时自行传入 `--scenario`。升级请先用原版本结束旧局。
+
+两个客户端分别连接同一局的会话控制器（Session Controller）。控制器管理写权限、分支和请求回执。游戏内的 [AvZ fork](https://github.com/pvz-agent-lab/avz) 负责在原版游戏线程执行操作、控制随机状态和恢复检查点。只用 CLI 无需安装 Python。详见[架构和协议边界](https://github.com/pvz-agent-lab/design/blob/main/repos/pvz-api/README.md)。
+
+**更名兼容性**　仓库由 `pvz-control` 更名为 `pvz-api`。命令仍为 `pvz`，Python 发行包仍为 `pvz-control`（导入 `pvz_control`），协议仍为 `pvz-control.v1`。原来的上下文目录和 v0.2.0 下载校验值不变。
+
+[场景与 SDK](scenarios.md) · [策略接口迁移](scenarios.md#调用者与事件解释) · [离线轨迹](trajectory.md) · [发行附件与校验值](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.0)

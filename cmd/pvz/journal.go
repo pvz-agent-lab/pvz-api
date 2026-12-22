@@ -195,6 +195,11 @@ func (b *backend) recover() error {
 				return e
 			}
 			if live == nil {
+				// The game path may already point to a different file. Bind the
+				// recovered creation receipt to the originally staged provenance.
+				if e := readPrivate(filepath.Join(w.folder, "profile.json"), &w.Archive); e != nil {
+					return e
+				}
 				sc, e := readScenario(filepath.Join(w.folder, "scenario/manifest.json"))
 				if e != nil {
 					return e
@@ -212,22 +217,10 @@ func (b *backend) recover() error {
 		}
 	}
 	if !s.Blocked {
-		if row == nil || num(status["seq"]) != w.Seq || status["last_request"] != w.Last || status["branch"] != s.Branch ||
-			num(status["generation"]) != num(s.B["generation"]) || num(status["version"]) != num(s.B["state_version"]) ||
-			num(row["tick"]) != num(s.B["tick"]) || stateHash(row) != s.Hash || status["blocked"] != (s.B["phase"] != "fight") {
-			return errors.New("live worker differs from journal")
-		}
-		handles := map[int]bool{}
-		for _, v := range list(status["handles"]) {
-			handles[num(v)] = true
-		}
-		if len(handles) != len(s.Saved) {
-			return errors.New("checkpoint count mismatch")
-		}
-		for _, cp := range s.Saved {
-			if !handles[num(cp["handle"])] {
-				return errors.New("checkpoint mismatch")
-			}
+		// Branch identity lives in the controller journal. The game only
+		// attests to the native boundary, request sequence and handles.
+		if e := s.matchNative(status, row); e != nil {
+			return e
 		}
 	}
 	s.Row = row

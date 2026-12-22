@@ -13,8 +13,8 @@ import (
 	"syscall"
 )
 
-const version = "0.2.0"
-const usage = `pvz 0.2.0 | Linux x86-64 / WSL
+const version = "0.3.0"
+const usage = `pvz ` + version + ` | Linux x86-64 / WSL
   pvz play --game GAME.zip --scenario FILE [--seed random|N]
   pvz observe [--brief]           pvz advance N
   pvz plant SLOT ROW COL          pvz shovel-shell ROW COL
@@ -28,7 +28,10 @@ const usage = `pvz 0.2.0 | Linux x86-64 / WSL
   pvz record project ID [--target ID]
 Global: --context DIR or PVZ_CONTEXT. Manual: --socket PATH, --session ID, --lease TOKEN, --at G:T:V.
 Use GAME_ZIP, PVZ_SCENARIO and PVZ_IMAGE as defaults. Direct save: --save FILE --mode N --deck <10 IDs>.
-All mutations accept --request-id. Client-side compare and policy run are in the optional Python SDK.`
+Managed play: keep the same directory, check ok and boundary.phase, and use advance to move time.
+If context_missing: observe, then lease acquire. If pending_request: request show ID before writing.
+After game_lost only checkout if checkout_allowed. After round_complete observe or close.
+All mutations accept --request-id.`
 
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -151,8 +154,6 @@ func run(args []string) M {
 		op = "commit." + op
 	case "close":
 		op = "session.close"
-	case "policy", "compare":
-		return failure("sdk_extension", "use Python Client.compare or Client.run_policy via --socket")
 	}
 	if _, ok := params[op]; !ok && op != "daemon" {
 		return bad()

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -150,16 +149,8 @@ func parseScenario(wire M) (*scenario, error) {
 	count := -1
 	if saved {
 		data, e := base64.StdEncoding.Strict().DecodeString(str(raw))
-		if e != nil || len(data) < 0x5660 || len(data) > maxSave || sha(data) != str(spec["sha256"]) ||
-			fmt.Sprintf("%x", data[:20]) != "0c000000addeedfe02000000a8f6efb74c560000" || binary.LittleEndian.Uint32(data[len(data)-4:]) != 0xfeeddead {
-			return nil, errors.New("invalid EN 1051 save or SHA-256")
-		}
-		get := func(i int) int { return int(binary.LittleEndian.Uint32(data[i:])) }
-		if get(0x5418) != 0 || get(0x542c) != 0 || get(0x5414) != 20 {
-			return nil, errors.New("not_a_card_selection_save")
-		}
-		if get(0x53fc) != mode-11 || sun != -1 && get(0x5410) != sun {
-			return nil, errors.New("root_mismatch")
+		if e != nil || len(data) == 0 || len(data) > maxSave || sha(data) != str(spec["sha256"]) {
+			return nil, errors.New("invalid save data or SHA-256")
 		}
 		s.save = data
 		s.identity["source"] = "save"

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const imageTag = "pvz-worker-wine:0.2.0"
+const imageTag = "pvz-worker-wine:" + version
 
 type config struct {
 	Game, Image, State, Socket, Owner string
