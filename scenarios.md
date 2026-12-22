@@ -2,15 +2,15 @@
 
 ## 输入
 
-`pvz play` 支持 `--scenario FILE` 或直接传入 `--save FILE --mode 14 --deck 14 63 15 2 20 30 16 8 27 17`。前者也可由 PVZ_SCENARIO 提供，游戏包来自 --game 或 GAME_ZIP。每次创建根局面时指定正整数种子（1 到 2147483647）或使用默认 random。按相同请求 ID 重投只产生一个种子。复现需保留场景来源、文件摘要、种子、执行程序与镜像版本。
+`pvz play` 支持 `--scenario FILE` 或直接传入 `--save FILE --mode MODE --deck ID1 … ID10`。前者也可由 PVZ_SCENARIO 提供，游戏包来自 --game 或 GAME_ZIP。每次创建根局面时指定正整数种子（1 到 2147483647）或使用默认 random。按相同请求 ID 重投只产生一个种子。复现需保留场景来源、文件摘要、种子、执行程序与镜像版本。
 
-- 存档型使用受信任的 EN 1051 选卡前原生文件。必须 tick 0、波次 0、无在场僵尸，使用相对路径 `save`、`sha256`、`mode` 和 `deck`。可选 `start_flags`、`sun` 用来核验已有棋盘。调用端验证目录范围并发送内容，服务端重新校验，原文件不写入。每个会话的副本只读挂载。示例档为隔离副本生成，不代表正式成绩。
+- 存档型使用受信任的 EN 1051 选卡前原生文件。必须 tick 0、波次 0、无在场僵尸，使用相对路径 `save`、`sha256`、`mode` 和 `deck`。可选 `start_flags`、`sun` 用来核验已有棋盘。调用端验证目录范围并发送内容，服务端重新校验，原文件不写入。每个会话的副本只读挂载。
 - 布局型直接声明 `mode`、`deck`、`start_flags`、`sun`、`layout`。每格为行、列、本体类型、是否垫荷叶、是否加南瓜，最后两项取 0 或 1。参考[泳池样例](tests/fixtures/scenarios/pool.json)。逐株摆阵和原生读档可能具有不同的随机状态和对象分配键，不保证跨来源重放一致。
 - 无尽模式编号 11–15 为白天、黑夜、泳池、雾夜、屋顶。每局 10 个不同卡号，普通卡 0–47，至多一个模仿者，编码为 49 加目标 ID（0–39）。运行时核对实际选卡。明牌在选第一张卡之前取得，本版不等待外部手动选卡。
 
 ## 游戏包校验
 
-0.3.0 的 Worker 镜像用 `lab.pvz.archive-sha256` 声明参考 ZIP 摘要。Daemon 计算本次输入的真实 SHA-256，写入私有 profile 和开局回执，导出轨迹沿用该值。重新压缩或改外层目录名不影响识别。实际摘要与参考值不同，`play`、`session create` 和 `session show` 会返回 `warnings`，其中 `code=archive_sha256_mismatch`，`expected` 和 `actual` 是两个摘要。警告不改变成功退出码。不要仅凭这个警告推断文件内容相同。
+0.3.1 的 Worker 镜像用 `lab.pvz.archive-sha256` 声明参考 ZIP 摘要。Daemon 计算本次输入的真实 SHA-256，写入私有 profile 和开局回执，导出轨迹沿用该值。重新压缩或改外层目录名不影响识别。实际摘要与参考值不同，`play`、`session create` 和 `session show` 会返回 `warnings`，其中 `code=archive_sha256_mismatch`，`expected` 和 `actual` 是两个摘要。警告不改变成功退出码。不要仅凭这个警告推断文件内容相同。
 
 只使用可信游戏包。[Worker 启动程序](pvz_control/workers/wine/game.py)会检查只读挂载的输入与本次记录一致，定位唯一的 `PlantsVsZombies.exe`，核对它与 `bass.dll` 的受支持版本。它只读取同一目录中的指定文件，不导入用户档。缺件、歧义、不支持的二进制或启动时输入变化会失败。旧镜像仍会拒绝整包摘要不同的 ZIP，升级需同时更新 CLI、服务和 Worker。
 
@@ -38,17 +38,18 @@ echo "$run/control.sock"
 
 手动客户端设置 PVZ_SOCKET 或传 --socket，执行 `session create --scenario FILE --seed random`。按创建回执设置 PVZ_SESSION、PVZ_LEASE 并对每次写传 --at。只读查询不需要写租约。命令标准输出是一个 JSON 对象，成功退出 0，已拒绝或待核退出 2。完整观察中，`zombie_types` 是可见模型与出怪标志的交集，额外展示模型列在 `preview_only_types`，与实际在场的 `zombies` 分开。
 
-可选开发工具使用 Python 3.10+，从仓库根目录安装 `python3 -m pip install .`。下面示例假定服务空闲，PVZ_SOCKET 指向刚才的 socket。SDK 能与 Go CLI 共享一局。客户端使用私有 Unix socket、4 字节小端长度和 UTF-8 JSON，单帧最多 2 MiB。
+可选开发工具使用 Python 3.10+，从仓库根目录安装 `python3 -m pip install .`。下面示例假定服务空闲，PVZ_SOCKET 指向刚才的 socket，PVZ_SCENARIO 指向自己的场景清单。SDK 能与 Go CLI 共享一局。客户端使用私有 Unix socket、4 字节小端长度和 UTF-8 JSON，单帧最多 2 MiB。
 
 ```python
+import os
 from pvz_control import Client
 
 with Client() as client:
-    r = client.create(1773310299, scenario="tests/fixtures/scenarios/fe-2022.json")
+    r = client.create(1773310299, scenario=os.environ["PVZ_SCENARIO"])
     sid, lease = r["session_id"], r["lease"]
-    parent = client.advance(sid, 1100, at=r["at"], lease=lease)
+    parent = client.advance(sid, 10, at=r["at"], lease=lease)
     cp = client.capture(sid, at=parent["at"], lease=lease)
-    trial = client.plant(sid, 1, 1, 4, at=cp["at"], lease=lease)
+    trial = client.advance(sid, 100, at=cp["at"], lease=lease)
     back = client.checkout(sid, cp["checkpoint"], at=trial["at"], lease=lease)
     assert back["state_hash"] == parent["state_hash"]
     end = client.release(sid, cp["checkpoint"], at=back["at"], lease=lease)
@@ -59,7 +60,7 @@ with Client() as client:
 
 ## 调用者与事件解释
 
-v0.3.0 的 Python 包为 0.2.0。与已发布的 Go 客户端 v0.2.0 所附的 Python 包 0.1.1 相比，本次有不兼容改动。公共控制帧仍使用 `pvz-control.v1`。
+v0.3.1 的 Python 包为 0.2.0。与已发布的 Go 客户端 v0.2.0 所附的 Python 包 0.1.1 相比，本次有不兼容改动。公共控制帧仍使用 `pvz-control.v1`。
 
 | 原有依赖 | 现在的入口 |
 | --- | --- |
@@ -72,14 +73,13 @@ v0.3.0 的 Python 包为 0.2.0。与已发布的 Go 客户端 v0.2.0 所附的 P
 
 ## 镜像与构建
 
-首选 README 中的已验收镜像。若仅大文件下载受限，可从同一 Release 下载可执行文件、场景、worker-kit.tar.gz 和 SHA256SUMS，核对摘要后手动部署。备选镜像从 Debian 源安装 Wine 环境，原生产物已经预编译。该镜像的 ID 和依赖可能不同，复现实验请记录实际镜像。
+首选 README 中的已验收镜像。若仅大文件下载受限，可从同一 Release 下载可执行文件、worker-kit.tar.gz 和 SHA256SUMS，核对摘要后手动部署。备选镜像从 Debian 源安装 Wine 环境，原生产物已经预编译。该镜像的 ID 和依赖可能不同，复现实验请记录实际镜像。
 
 ```bash
-grep -E '  (pvz-linux-amd64|fe-liangyi-2022.tar.gz|worker-kit.tar.gz)$' SHA256SUMS | sha256sum -c -
+grep -E '  (pvz-linux-amd64|worker-kit.tar.gz)$' SHA256SUMS | sha256sum -c -
 install -m755 pvz-linux-amd64 pvz
-tar -xzf fe-liangyi-2022.tar.gz
 docker build -t pvz-worker-wine:local-kit - < worker-kit.tar.gz
-PVZ_IMAGE=pvz-worker-wine:local-kit ./pvz play --game "$GAME_ZIP" --scenario fe-liangyi/scenarios/2022/scenario.json
+PVZ_IMAGE=pvz-worker-wine:local-kit ./pvz play --game "$GAME_ZIP" --scenario "$PVZ_SCENARIO"
 ```
 
 开发构建需要 Linux amd64、Go 1.24+。只有重建原生 Worker 才需要另备发布页中的 avz-source.tar.gz 和 i686 MinGW 工具镜像。
@@ -96,42 +96,42 @@ bash tools/build_worker.sh ./avz-source pvz-worker-wine:rebuilt
 
 ## 实机复核
 
-在源码目录执行 `python3 -B tests/quickstart.py "$GAME_ZIP"`，按 README 从 GitHub 安装两次，随机开局、试种、回档并关闭。测试使用独立的临时 HOME。离线测试可追加 `--assets DIR` 指定已下载的发行目录。
+在源码目录执行 `python3 -B tests/quickstart.py "$GAME_ZIP"`，按 README 从 GitHub 安装两次，检查目录只有 CLI，再用仓内泳池测试布局随机开局、推进、回档并关闭。测试使用独立的临时 HOME。离线测试可追加 `--assets DIR` 指定已下载的发行目录。
 
-使用已下载的镜像、自己的游戏包以及上面构建的 pvz。每次选择新目录。重连测试会在临时目录强制中断它自己启动的 Daemon，等待 31 秒核对租约。结算测试使用有利种子和合成防线，不是雾夜两仪实战结果。
+以下原生回归使用独立的固定测试输入，`REGRESSION_SCENE` 指向经过核对的雾夜 2022 旗选卡前存档清单。这些回归有特定的卡槽和事件前提，通用安装测试无需此输入。使用已下载的镜像、自己的游戏包以及上面构建的 pvz。每次选择新目录。重连测试会在临时目录强制中断它自己启动的 Daemon，等待 31 秒核对租约。结算测试使用有利种子和合成防线，只验证结算语义。
 
 ```bash
 proof=$(mktemp -d /var/tmp/pvz-tests-XXXXXXXX)
 export PVZ_BIN="$PWD/pvz"
-python3 -B tests/reconnect.py "$GAME_ZIP" "$HOME"/pvz-0.3.0/fe-liangyi/scenarios/2022/scenario.json "$proof/reconnect"
+python3 -B tests/reconnect.py "$GAME_ZIP" "$REGRESSION_SCENE" "$proof/reconnect"
 python3 -B tests/round_complete.py "$GAME_ZIP" "$proof/end"
 python3 -B tests/loss_restore.py "$GAME_ZIP" "$proof/restore"
 ```
 
-## v0.3.0 独立验收
+## v0.3.1 独立验收
 
-默认 Worker 为 `pvz-worker-wine:0.3.0`。使用同一发行版的镜像和 CLI，另选空目录验收。测试中的两仪存档路径可替换为 `$HOME/pvz-0.3.0/fe-liangyi/scenarios/2022/scenario.json`。
+默认 Worker 为 `pvz-worker-wine:0.3.1`。使用同一发行版的镜像和 CLI，另选空目录验收。
 
 - 受管上下文的游标丢失但服务配置仍存在时，`session list` 从服务查询。看到 `context_missing`，用 `observe` 同步唯一活动局，再显式 `lease acquire`。先前的持有者仍可能占用租约。快照名称无法从服务找回，改用 `checkpoint list` 返回的 ID。
 - `worker_exited` 表示已确认退出。`worker_unverified` 表示暂时不能核实实例，先检查 Docker 和服务。两者均禁止把旧观察和旧句柄当作当前可用。已确认退出后用 `close` 清理原会话，不能拿历史摘要直接重建游戏。
 - `observe --brief` 返回 `plant_hp`，去掉与其完全重复的 `core_and_shell_hp`。核心范围由任务定义。控制端不再计算 `core_and_shell_damage`。
-- 下列测试用新建的隔离局验证明确拒绝、游标丢失、租约交接和离线分支。它会在核验身份后强制终止自己启动的测试容器。请传入两仪原生开局清单。
+- 下列测试用新建的隔离局验证明确拒绝、游标丢失、租约交接和离线分支。它会在核验身份后强制终止自己启动的测试容器。
 
 ```bash
 export PVZ_BIN="$PWD/pvz"
 proof=$(mktemp -d /var/tmp/pvz-qa-XXXXXXXX)
-python3 -B tests/cli_resilience.py "$GAME_ZIP" ../fe-liangyi/scenarios/2022/scenario.json "$proof/test"
+python3 -B tests/cli_resilience.py "$GAME_ZIP" "$REGRESSION_SCENE" "$proof/test"
 # 以下测试以参考 ZIP 为输入，在临时目录另制重打包与二进制不匹配的副本。
-python3 -B tests/repacked_game.py "$GAME_ZIP" ../fe-liangyi/scenarios/2022/scenario.json
+python3 -B tests/repacked_game.py "$GAME_ZIP" "$REGRESSION_SCENE"
 ```
 
 另有同父恢复回归。填入实际镜像标签，使用上面的 `PVZ_BIN` 与临时目录。
 
 ```bash
-PVZ_IMAGE=pvz-worker-wine:0.3.0 python3 -B tests/checkpoint_consistency.py \
-  "$GAME_ZIP" ../fe-liangyi/scenarios/2022/scenario.json "$proof/fork"
+PVZ_IMAGE=pvz-worker-wine:0.3.1 python3 -B tests/checkpoint_consistency.py \
+  "$GAME_ZIP" "$REGRESSION_SCENE" "$proof/fork"
 ```
 
-跨场景回归用 `python3 -B tests/restore_matrix.py "$GAME_ZIP" ../fe-liangyi/scenarios/2022/scenario.json "$proof/matrix"`。程序用专用容器各生成一份白天和黑夜选卡前原生档，雾夜直接读取指定存档。每组使用两台独立 Worker，核对直接推进、捕获后推进和两次恢复后的摘要。可用 `--case day`、`--case night` 或 `--case fog` 单独复测。新生成的原生档身份只在各自实验内部比较。
+跨场景回归用 `python3 -B tests/restore_matrix.py "$GAME_ZIP" "$REGRESSION_SCENE" "$proof/matrix"`。程序用专用容器各生成一份白天和黑夜选卡前原生档，雾夜直接读取指定存档。每组使用两台独立 Worker，核对直接推进、捕获后推进和两次恢复后的摘要。可用 `--case day`、`--case night` 或 `--case fog` 单独复测。新生成的原生档身份只在各自实验内部比较。
 
 冻结小丑用例从固定种子运行到 tick 30883，再对相同输入执行一次直接推进和两次回档推进。三段都要匹配种植后状态、520 次更新的逐帧摘要与末帧状态。已发布的 v0.2.0 镜像在冻结小丑解冻时出现过偏差，运行此用例需要区分 CLI 与 Worker 的构建。仅升级 CLI 无法修复原生恢复行为。

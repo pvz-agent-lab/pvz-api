@@ -13,7 +13,7 @@ import (
 	"syscall"
 )
 
-const version = "0.3.0"
+const version = "0.3.1"
 const usage = `pvz ` + version + ` | Linux x86-64 / WSL
   pvz play --game GAME.zip --scenario FILE [--seed random|N]
   pvz observe [--brief]           pvz advance N

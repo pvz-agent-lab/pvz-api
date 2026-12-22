@@ -23,7 +23,7 @@ def check(game, assets):
         for _ in range(2):
             subprocess.run(["bash", "-eo", "pipefail", "-c", install],
                            env=env, cwd=home, check=True)
-        app = Path(home) / "pvz-0.3.0"
+        app = Path(home) / "pvz-0.3.1"
 
         def cli(*args):
             proc = subprocess.run(["./pvz", *args], env=env, cwd=app,
@@ -35,17 +35,19 @@ def check(game, assets):
             return data
 
         version = cli("version")
-        assert version["version"] == "0.3.0" and version["worker_image"] == "pvz-worker-wine:0.3.0"
+        assert version["version"] == "0.3.1" and version["worker_image"] == "pvz-worker-wine:0.3.1"
+        assert sorted(p.name for p in app.iterdir()) == ["pvz"]
+        scene = ROOT / "tests/fixtures/scenarios/pool.json"
+        fixture = json.loads(scene.read_text())
         start = cli("play", "--game", str(game.resolve()), "--scenario",
-                    "fe-liangyi/scenarios/2022/scenario.json", "--seed", "random")
+                    str(scene), "--seed", "random")
         try:
-            assert start["flags"] == 2022 and start["boundary"]["phase"] == "fight"
+            assert start["flags"] == fixture["start_flags"] and start["boundary"]["phase"] == "fight"
             first = cli("observe", "--brief")
-            assert first["phase"] == "fight" and first["flags"] == 2022 and first["sun"] == 9990
-            before = cli("advance", "1100")
+            assert first["phase"] == "fight" and first["flags"] == fixture["start_flags"] and first["sun"] == fixture["sun"]
+            before = cli("advance", "10")
             cp = cli("checkpoint", "capture", "--name", "opening")
-            cli("plant", "1", "1", "4")
-            cli("advance", "300")
+            cli("advance", "100")
             back = cli("checkout", "opening")
             assert back["state_hash"] == cp["state_hash"] == before["state_hash"]
             cli("branch", "list")

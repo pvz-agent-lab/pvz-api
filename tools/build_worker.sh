@@ -3,7 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 avz=$(realpath "${1:-$root/../avz}")
-tag=${2:-pvz-worker-wine:0.3.0}
+tag=${2:-pvz-worker-wine:0.3.1}
 reference_archive=952094b4692b32b00430ced621b76271753cbec731d6d395c812046551f7120e
 base=${PVZ_BUILD_IMAGE:-pvz-worker-wine:local}
 tmp=$(mktemp -d)
