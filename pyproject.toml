@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pvz-control"
 version = "0.1.1"
-description = "Optional Python client for pvz-control.v1 and offline trajectory tools"
+description = "PvZ API Python SDK and offline trajectory tools"
 readme = "README.md"
 requires-python = ">=3.10"
 
 [project.urls]
-Repository = "https://github.com/pvz-agent-lab/pvz-control"
+Repository = "https://github.com/pvz-agent-lab/pvz-api"
 
 [tool.setuptools]
 packages = ["pvz_control", "pvz_control.trajectory"]

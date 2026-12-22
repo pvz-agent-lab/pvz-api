@@ -1,4 +1,4 @@
-module github.com/pvz-agent-lab/pvz-control
+module github.com/pvz-agent-lab/pvz-api
 
 go 1.24.0
 

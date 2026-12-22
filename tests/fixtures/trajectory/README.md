@@ -1,6 +1,6 @@
 # 两仪实录 · 离线验收
 
-两份文件是独立副本的真实状态投影，各自有构建标识、起点和分支树。直接从 `pvz-control` 仓库根目录运行 `python -B tests/test_trajectory_export.py`，无需游戏、Daemon、原始会话或策略包。
+两份文件是独立副本的真实状态投影，各自有构建标识、起点和分支树。直接从 `pvz-api` 仓库根目录运行 `python -B tests/test_trajectory_export.py`，无需游戏、Daemon、原始会话或策略包。
 
 ```python
 from pvz_control.trajectory import FrameRef, Recording

@@ -69,7 +69,7 @@ func serve(c config, defaultScene M) error {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
 	go func() { <-sig; listener.Close() }()
-	fmt.Fprintln(os.Stderr, "pvz-control ready", c.Socket)
+	fmt.Fprintln(os.Stderr, "PvZ API session controller ready", c.Socket)
 	for {
 		conn, err := listener.Accept()
 		if err != nil {

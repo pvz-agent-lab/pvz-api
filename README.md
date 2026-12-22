@@ -1,8 +1,12 @@
-# pvz-control
+# PvZ API
 
-让人或独立 Agent 用命令行操作运行在 Docker / Wine 中的原版《植物大战僵尸》。Go 版 `pvz` 提供 CLI 和控制服务，支持随机开局、观察、逐步推进、种植、检查点和回退。命令退出后游戏停在上一次确认的边界，可等 Agent 思考。
+PvZ API 为原版《植物大战僵尸》增加进程外编程接口。人和 LLM Agent 可以用 Go CLI（`pvz`）开局、观察、种植、推进和回档。程序和强化学习环境可以用 Python SDK 操作同一局。CLI 退出后，游戏停在上一次确认的边界，等待下一次操作。
 
-**[下载 v0.2.0](https://github.com/pvz-agent-lab/pvz-control/releases/tag/v0.2.0)** · [安装脚本](install.sh) · [场景、交接与开发说明](scenarios.md) · [离线轨迹](trajectory.md)
+两个客户端分别连接同一局的会话控制器（Session Controller）。控制器管理写权限、分支和请求回执。游戏内的 [AvZ fork](https://github.com/pvz-agent-lab/avz) 负责在原版游戏线程执行操作、控制随机状态和恢复检查点。只用 CLI 无需安装 Python。详见[架构和协议边界](https://github.com/pvz-agent-lab/design/blob/main/repos/pvz-api/README.md)。
+
+**更名兼容性**　仓库由 `pvz-control` 更名为 `pvz-api`。命令仍为 `pvz`，Python 发行包仍为 `pvz-control`（导入 `pvz_control`），协议仍为 `pvz-control.v1`。原来的上下文目录和 v0.2.0 下载校验值不变。
+
+**[下载 v0.2.0](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.2.0)** · [安装脚本](install.sh) · [场景、交接与开发说明](scenarios.md) · [离线轨迹](trajectory.md)
 
 ## 1. 准备
 
@@ -20,7 +24,7 @@ printf '952094b4692b32b00430ced621b76271753cbec731d6d395c812046551f7120e  %s\n' 
 ```
 
 ```bash
-curl -fLsS --retry 3 https://github.com/pvz-agent-lab/pvz-control/releases/download/v0.2.0/install.sh -o install-pvz.sh
+curl -fLsS --retry 3 https://github.com/pvz-agent-lab/pvz-api/releases/download/v0.2.0/install.sh -o install-pvz.sh
 echo '1a50bb7c244b56d99871f28ca19c3df2c798f7d4dbbd2aa6385fcc64429c3e03  install-pvz.sh' | sha256sum -c - && bash install-pvz.sh "$HOME/pvz-0.2.0"
 ```
 

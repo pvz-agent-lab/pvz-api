@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 version=0.2.0
-base="https://github.com/pvz-agent-lab/pvz-control/releases/download/v$version"
+base="https://github.com/pvz-agent-lab/pvz-api/releases/download/v$version"
 image="pvz-worker-wine:$version"
 image_id=sha256:fb876e3a13985af1531996f3bba8c5343f8f56facecfad0b570b51a43bb96653
 dest=${1:-"$HOME/pvz-0.2.0"}

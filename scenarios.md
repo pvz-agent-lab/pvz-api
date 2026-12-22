@@ -19,7 +19,7 @@
 手动服务使用单独的 Linux 私有目录。示例中的服务在前台运行，在另一个终端运行 SDK 或 CLI。请勿与受管上下文混用。
 
 ```bash
-run=$(mktemp -d /var/tmp/pvz-control-XXXXXXXX)
+run=$(mktemp -d /var/tmp/pvz-api-XXXXXXXX)
 echo "$run/control.sock"
 ./pvz daemon --socket "$run/control.sock" --state "$run/state" --game "$GAME_ZIP"
 ```
