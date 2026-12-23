@@ -4,7 +4,7 @@ from pathlib import Path
 import socket
 import time
 
-from live import Client, FE_SCENARIO, check, daemon, inspect_container, test_run
+from live import Client, FE_SCENARIO, check, daemon, inspect_container, reject, test_run
 from pvz_control.protocol import VERSION, send
 
 
@@ -44,6 +44,9 @@ def exercise(game, state):
         check(live["boundary"]["tick"] == root["boundary"]["tick"] + ticks,
               "wrong advance length")
         check(live["state_hash"] == reply["state_hash"], "receipt mismatch")
+        reject("lease_required", api.advance, sid, 1, at=live["at"], lease=root["lease"])
+        reject("request_conflict", api.advance, sid, ticks + 1, at=root["at"],
+               lease=root["lease"], request_id=rid)
         lease = api.request("lease.acquire", session=sid, at=live["at"])["lease"]
         duplicate = api.advance(sid, ticks, at=root["at"], lease=root["lease"], request_id=rid)
         check(duplicate == reply and api.observe(sid)["at"] == live["at"], "duplicate write")
