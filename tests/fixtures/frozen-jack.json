@@ -2,6 +2,7 @@
   "scenario_sha256": "7c768448db371d038d6d39addb4279a18feeaad4691b90e7fc7b88ff6042941c",
   "seed": 1968409405,
   "parent_tick": 30883,
+  "parent_hash_v4": "24f126d1e8f700c6be7d987343be8e412e0d60b7eb25518626c20e425dde3730",
   "parent_hash": "3785e97557876fb5e0ddcd7a643f6edd96edef69682d266de82fd1afcb15924a",
   "plant": [
     6,

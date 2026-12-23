@@ -17,6 +17,8 @@ from pvz_control.trajectory.export_native import export_native
 
 def exercise(game, manifest, state):
     env = {k:v for k,v in os.environ.items() if not k.startswith("PVZ_")}
+    if os.environ.get("PVZ_IMAGE"):
+        env["PVZ_IMAGE"] = os.environ["PVZ_IMAGE"]
     env["PVZ_CONTEXT"] = str(state)
     env["GAME_ZIP"] = str(game)
 

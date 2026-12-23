@@ -1,6 +1,14 @@
 # EN 1051 在线游戏线程接口
 
-本目录的 `bridge.cpp`、`live.inc`、`scenario.inc` 和 `save_check.h` 沿用 [v0.3.1 发布包](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1) 中 AvZ 提交 `351c58dff7c03c8e69c7ce7bfcae7afec696eb15` 的 `runtime/online` 源码，保留[原许可](LICENSE)。本仓维护游戏线程入口、files-v3 文件通信、场景适配及最终 DLL。AvZ 提供通用键控、随机性、推进和恢复能力。构建不读取游戏、存档、测试代码或阵型。
+本目录的 `bridge.cpp`、`live.inc`、`scenario.inc` 和 `save_check.h` 以 [v0.3.1 发布包](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1) 中 AvZ 提交 `351c58dff7c03c8e69c7ce7bfcae7afec696eb15` 的 `runtime/online` 源码为基础，保留[原许可](LICENSE)。本仓维护游戏线程入口、files-v4 文件通信、场景适配及最终 DLL。AvZ 提供通用键控、随机性、推进和恢复能力。构建不读取游戏、存档、测试代码或阵型。
+
+## files-v4 增量
+
+卡槽行前五项保持，末尾追加实际费用和原生可用标志。非战斗阶段费用为 -1。新增 grid_items 和 mower_count。只读 inspect 可在 nonce 后附加槽、行、列，返回原生 plant_reject。普通探测仍只需 nonce。
+
+collect 的 x 按 32 位实例 ID 的位模式传递。游戏线程校验存活、类型与收集中状态，调用原生 Coin::Collect，避免同位置物品被误选。只接受类型 1–6，不代替游戏写入余额。动作成功不推进时钟，状态版本加一，物品飞行和到账随原版推进。新增字段会改变完整快照与轨迹摘要，跨版比较应单独核对共同字段。
+
+现有 commit.shovel-shell 只移除南瓜壳。普通铲除尚未提供，后续需要明确叠种时的目标层、空格拒绝与动作后校验，并验证重试和回档。
 
 ## 构建与发布
 
@@ -76,7 +84,7 @@ EN 1051 的这类存档从文件偏移 0x14 开始对应主对象偏移 0x164。
 
 空闲时沿用命令循环的 5 ms 休眠，每两次循环探测挑战文件是否出现，仅在有文件时尝试原子改名。约 10 ms 是空闲探测间隔，不保证响应时限。推进期间先完成已接收的命令，再响应挑战。
 
-**兼容性**　旧桥 files-v2 曾把恢复次数拼成 `branch`。新桥 files-v3 移除了这个推断字段，原生命令、逐帧格式和动作回执保持不变。旧控制端若要求 `inspect.branch`，将无法接回新桥。先升级控制端或配套安装，读取旧桥时忽略该字段。公开 CLI 和 SDK 仍由控制进程提供分支名称。
+**兼容性**　旧桥 files-v2 曾把恢复次数拼成 `branch`。files-v3 移除了这个推断字段，原生命令、逐帧格式和动作回执保持不变。旧控制端若要求 `inspect.branch`，将无法接回新桥。先升级控制端或配套安装，读取旧桥时忽略该字段。公开 CLI 和 SDK 仍由控制进程提供分支名称。
 
 快照仅在同一游戏进程有效。明确观察到判负、保留原棋盘并持有有效句柄时可使用 `RestoreAfterLoss`。执行结果未知时不得自动恢复或重试。
 

@@ -109,7 +109,10 @@ void record(FILE* f, int n, const char* event, int previousRounds=-1) {
     std::fputs(R"(],"cards":[)", f);
     for (int i=0; i<10; ++i) {
         auto& c = b->SeedArray()[i];
-        std::fprintf(f,"%s[%d,%d,%d,%d,%d]",i?",":"",c.Type(),c.ImitatorType(),c.Cd(),c.InitialCd(),int(c.IsUsable()));
+        const bool active=AGetPvzBase()->GameUi()==3 && c.Type()>=0 && c.Type()<=48;
+        const int cost=active ? AAsm::GetSeedSunVal(c.Type(),c.ImitatorType()) : -1;
+        std::fprintf(f,"%s[%d,%d,%d,%d,%d,%d,%d]",i?",":"",c.Type(),c.ImitatorType(),
+            c.Cd(),c.InitialCd(),int(c.IsUsable()),cost,int(active && AAsm::IsSeedUsable(&c)));
     }
     std::fputs(R"(],"plants":[)", f);
     bool comma = false;
@@ -136,6 +139,15 @@ void record(FILE* f, int n, const char* event, int previousRounds=-1) {
         auto& p=b->ProjectileArray()[i];
         if (p.IsDisappeared()) continue;
         std::fprintf(f,"%s[%u,%d,%d]",comma?",":"",p.Id(),p.Type(),p.ExistTime());
+        comma=true;
+    }
+    // EN 1051 Board::mLawnMowers DataArray live count, not its allocation key.
+    std::fprintf(f,R"(],"mower_count":%d,"grid_items":[)",b->MRef<int>(0x110));
+    comma=false;
+    for (int i=0; i<b->PlaceItemCountMax(); ++i) {
+        auto& g=b->PlaceItemArray()[i];
+        if (g.IsDisappeared()) continue;
+        std::fprintf(f,"%s[%u,%d,%d,%d,%d]",comma?",":"",g.Id(),g.Type(),g.Row()+1,g.Col()+1,g.Value());
         comma=true;
     }
     std::fputs(R"(],"items":[)",f);

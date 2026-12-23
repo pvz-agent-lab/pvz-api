@@ -140,17 +140,18 @@ var params = map[string]string{
 	"lease.acquire": "", "lease.renew": "", "lease.release": "",
 	"checkpoint.capture": "", "checkpoint.list": "", "checkpoint.release": "checkpoint",
 	"branch.list": "", "checkout": "checkpoint fork_strategy fallback_policy",
+	"commit.collect": "item_id", "query.can-plant": "slot row col",
 	"commit.plant": "slot row col", "commit.shovel-shell": "row col",
 }
 
 func readOnly(op string) bool {
-	return op == "observe" || op == "record.project" || strings.HasSuffix(op, ".list") || strings.HasSuffix(op, ".show")
+	return op == "query.can-plant" || op == "observe" || op == "record.project" || strings.HasSuffix(op, ".list") || strings.HasSuffix(op, ".show")
 }
 func needsSession(op string) bool {
 	return op != "session.list" && op != "session.create" && op != "request.show"
 }
 
-var ranges = map[string][2]int{"seed": {1, 2147483647}, "ticks": {1, 5000}, "slot": {1, 10}, "row": {1, 6}, "col": {1, 9}, "target": {0, 4294967295}}
+var ranges = map[string][2]int{"item_id": {1, 4294967295}, "seed": {1, 2147483647}, "ticks": {1, 5000}, "slot": {1, 10}, "row": {1, 6}, "col": {1, 9}, "target": {0, 4294967295}}
 
 func validate(m M) string {
 	if m["protocol"] != protocol {

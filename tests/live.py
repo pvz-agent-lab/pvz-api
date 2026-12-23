@@ -209,6 +209,11 @@ def compare(state, result, reference):
                         line=ref.readline()
                         check(line,f'{tag} extra boundary {count}')
                         row,other=json.loads(raw),json.loads(line)
+                        # Compare every original P0 field. Added fields are still
+                        # included in the unmodified per-request trace digest.
+                        if 'grid_items' not in other and 'grid_items' in row:
+                            del row['grid_items'], row['mower_count']
+                            row['cards']=[card[:5] for card in row['cards']]
                         if snapshot_hash(row)!=snapshot_hash(other):
                             fields=[k for k in row if k not in ('event','n') and other.get(k)!=row[k]]
                             raise ValueError(f'{tag} mismatch at {count}, tick {row["tick"]}: {fields}')
