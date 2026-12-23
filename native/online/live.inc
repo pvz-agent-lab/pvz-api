@@ -40,10 +40,11 @@ struct LiveFight {
             return;
         }
         char nonce[33] {};
-        int ok=std::fscanf(in,"%32[0-9a-f]",nonce);
+        int slot=0,row=0,col=0;
+        int ok=std::fscanf(in,"%32[0-9a-f] %d %d %d",nonce,&slot,&row,&col);
         std::fclose(in);
         std::remove("Z:/out/inspecting");
-        if (ok!=1 || std::strlen(nonce)!=32) return;
+        if (ok<1 || std::strlen(nonce)!=32) return;
         char path[96];
         std::snprintf(path,sizeof(path),"Z:/out/status-%s",nonce);
         FILE* f=trace("Z:/out/status.tmp");
@@ -60,7 +61,14 @@ struct LiveFight {
             std::fprintf(f,"%s%d",comma?",":"",cp.first);
             comma=true;
         }
-        std::fputs("]}\n",f);
+        std::fputc(']',f);
+        if (ok==4 && !blocked && slot>=1 && slot<=10 && row>=1 && row<=root.rows() && col>=1 && col<=9) {
+            auto& card=AGetMainObject()->SeedArray()[slot-1];
+            const int type=card.Type()==48 ? card.ImitatorType() : card.Type();
+            if (type>=0 && type<48)
+                std::fprintf(f,R"(,"plant_reject":%d)",AAsm::GetPlantRejectType(type,row-1,col-1));
+        }
+        std::fputs("}\n",f);
         require(!std::ferror(f) && !std::fclose(f),"status_write");
         require(std::rename("Z:/out/status.tmp",path)==0,"status_publish");
     }
@@ -76,6 +84,21 @@ struct LiveFight {
         return nullptr;
     }
 
+    const char* collect(uint32_t id) {
+        auto* item=AItem::FromId(id);
+        if (!item || item->IsDisappeared()) return "item_missing";
+        if (item->IsCollected()) return "already_collected";
+        // Never trigger level rewards or seed packets as a side effect.
+        if (item->Type()<1 || item->Type()>6) return "unsupported_item";
+        const int tick=AGetMainObject()->GameClock();
+        AAsm::CollectItem(item);
+        AFightFpFlags flags;
+        require(AClearFightFpFlags(&flags),"fp_after_collect");
+        return AGetMainObject()->GameClock()==tick && item->IsCollected()
+            ? "ok" : "unconfirmed_action";
+    }
+
+    int rejectReason=0;
     const char* action(int slot, int row, int col) {
         if (row<1 || row>root.rows() || col<1 || col>9 || slot<0 || slot>10)
             return "invalid_action";
@@ -98,7 +121,8 @@ struct LiveFight {
             if ((imitator ? 49+type : type) != root.deck[k])
                 return "unsupported_card";
             if (!AAsm::IsSeedUsable(&card)) return "card_unavailable";
-            if (AAsm::GetPlantRejectType(type,row-1,col-1)) return "invalid_target";
+            rejectReason=AAsm::GetPlantRejectType(type,row-1,col-1);
+            if (rejectReason) return "invalid_target";
             int before=b->PlantNext();
             AAsm::ReleaseMouse();
             AAsm::PlantCard(col*80,AAsm::GridToOrdinate(row-1,col-1)+40,k);
@@ -118,6 +142,7 @@ struct LiveFight {
         std::snprintf(finalName,sizeof(finalName),"Z:/out/reply-%d",serial);
         FILE* f=trace("Z:/out/reply.tmp");
         const auto start=Clock::now();
+        rejectReason=0;
         int steps=0, handle=0;
         size_t bytes=0;
         const char* code="ok";
@@ -176,8 +201,9 @@ struct LiveFight {
                 }
                 record(f,steps,"advance");
             }
-        } else if (is("plant") || is("shovel")) {
-            code=(is("plant") && x==0) ? "invalid_action" : action(is("shovel") ? 0 : x,y,z);
+        } else if (is("plant") || is("shovel") || is("collect")) {
+            if (is("collect")) code=collect(static_cast<uint32_t>(x));
+            else code=(is("plant") && x==0) ? "invalid_action" : action(is("shovel") ? 0 : x,y,z);
             if (!std::strcmp(code,"ok")) ++version;
             if (!std::strcmp(code,"unconfirmed_action")) blocked=true;
         } else if (is("capture")) {
@@ -216,8 +242,10 @@ struct LiveFight {
         if (!blocked && !steps) record(f,0,op);
         const auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
         std::fputc('{',f);
+        if (rejectReason) std::fprintf(f,R"("plant_reject":%d,)",rejectReason);
         if (serial==0) {
             writeChooserTypes(f);
+            std::fputs(R"("collect":true,)",f);
             std::fprintf(f,R"("mode":%d,"scene":%d,"flags":%d,"rows":%d,"sun":%d,)",
                          root.mode, board->Scene(), board->CompletedRounds()*2, root.rows(), board->Sun());
         }

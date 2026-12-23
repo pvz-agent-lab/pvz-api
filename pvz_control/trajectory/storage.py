@@ -29,6 +29,8 @@ def _names(items):
 
 
 _OBJECTS = {
+    'items': (('id', 'type'), 'collecting'),
+    'grid_items': (('id', 'type', 'row', 'col', 'value'), None),
     'cards': (('slot', 'type', 'imitator', 'counter', 'limit'), 'usable'),
     'plants': (('id', 'row', 'col', 'type', 'hp'), 'crushed'),
     'zombies': (('id', 'lane', 'type', 'hp', 'state', 'freeze', 'slow'), None),
@@ -37,7 +39,7 @@ _OBJECTS = {
 
 def _validate_state(state, fields, where):
     require(isinstance(state, dict) and state.keys() <= fields, f'{where}: undeclared state')
-    for name in ('wave', 'sun', 'refresh'):
+    for name in ('wave', 'sun', 'refresh', 'mower_count'):
         if name in state:
             require(type(state[name]) is int, f'{where}: {name}')
     for name, (keys, flag) in _OBJECTS.items():
@@ -122,7 +124,7 @@ class _Index:
 
         op, params = row['op'], row['params']
         frames, count, outcome = row['frames'], row['executed_ticks'], row['outcome']
-        require(op in ('root', 'advance', 'commit.plant', 'commit.shovel-shell')
+        require(op in ('root', 'advance', 'commit.plant', 'commit.shovel-shell', 'commit.collect')
                 and (op == 'root') == (before is None), f'{sid}: invalid operation')
         require(isinstance(params, dict) and isinstance(row['receipt'], dict), f'{sid}: metadata')
         require(isinstance(frames, list) and frames and type(count) is int, f'{sid}: no frames')
@@ -140,7 +142,10 @@ class _Index:
                         f'{sid}: invalid round completion evidence')
         else:
             require(count == 0 and len(frames) == 1 and outcome == 'ok', f'{sid}: single boundary')
-            if op.startswith('commit.'):
+            if op == 'commit.collect':
+                require(type(params.get('item_id')) is int and 0 < params['item_id'] <= 0xffffffff,
+                        f'{sid}: item_id')
+            elif op.startswith('commit.'):
                 for key in (('row', 'col', 'slot') if op == 'commit.plant' else ('row', 'col')):
                     require(type(params.get(key)) is int and params[key] >= 1, f'{sid}: {key}')
 

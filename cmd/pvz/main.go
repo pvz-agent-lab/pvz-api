@@ -13,10 +13,11 @@ import (
 	"syscall"
 )
 
-const version = "0.3.1"
+const version = "0.4.0-dev"
 const usage = `pvz ` + version + ` | Linux x86-64 / WSL
   pvz play --game GAME.zip --scenario FILE [--seed random|N]
   pvz observe [--brief]           pvz advance N
+  pvz collect ITEM_ID             pvz query can-plant SLOT ROW COL
   pvz plant SLOT ROW COL          pvz shovel-shell ROW COL
   pvz checkpoint capture [--name NAME] | list | release NAME_OR_ID
   pvz checkout NAME_OR_ID         pvz branch list
@@ -142,7 +143,7 @@ func run(args []string) M {
 	switch op {
 	case "version":
 		return M{"ok": true, "version": version, "protocol": protocol, "worker_image": imageTag}
-	case "session", "lease", "checkpoint", "branch", "request", "record", "commit":
+	case "session", "lease", "checkpoint", "branch", "request", "record", "commit", "query":
 		if len(words) == 0 {
 			return bad()
 		}
@@ -150,7 +151,7 @@ func run(args []string) M {
 		words = words[1:]
 	case "play":
 		op = "session.create"
-	case "plant", "shovel-shell":
+	case "plant", "shovel-shell", "collect":
 		op = "commit." + op
 	case "close":
 		op = "session.close"
@@ -191,7 +192,9 @@ func run(args []string) M {
 		fields = []string{"id"}
 	case "advance":
 		fields = []string{"ticks"}
-	case "commit.plant":
+	case "commit.collect":
+		fields = []string{"item_id"}
+	case "commit.plant", "query.can-plant":
 		fields = []string{"slot", "row", "col"}
 	case "commit.shovel-shell":
 		fields = []string{"row", "col"}

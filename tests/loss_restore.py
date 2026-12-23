@@ -12,13 +12,14 @@ def exercise(sock,folder):
         sid=current['session_id']
         lease=current['lease']
         worker=current['worker_id']
+        digest = 'trace_sha256_v4' if 'cost' in sdk.observe(sid)['observation']['cards'][0] else 'trace_sha256'
 
         def run(part):
             nonlocal current
             for item in route[part]:
                 current=sdk.request(item['op'],session=sid,at=current['at'],lease=lease,**item['params'])
                 check(current['worker_id']==worker,'worker changed')
-                check(current['receipt']['trace_sha256']==item['trace_sha256'],
+                check(current['receipt']['trace_sha256']==item[digest],
                       f"divergence in {part} at {item['step']}")
             sdk.request('lease.renew',session=sid,at=current['at'],lease=lease)
 

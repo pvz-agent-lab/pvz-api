@@ -32,7 +32,7 @@ for field, expected in [('avz_revision', rev), ('architecture', 'i686'),
 for f in ('asm.o', 'branch.o', 'checkpoint.o', 'rng.o', 'injector.exe', 'selfcheck.exe'):
     if hashlib.sha256((core / f).read_bytes()).hexdigest() != avz['sha256'][f]:
         raise SystemExit(f'AvZ checksum mismatch: {f}')
-avz.update(api_revision=api_rev, avz_source_sha256=digest, bridge='files-v3',
+avz.update(api_revision=api_rev, avz_source_sha256=digest, bridge='files-v4',
            compiler_image=image, license='AVZ-LICENSE',
            avz_source=f'https://github.com/pvz-agent-lab/AsmVsZombies/tree/{rev}',
            api_source=f'https://github.com/pvz-agent-lab/pvz-api/tree/{api_rev}')
