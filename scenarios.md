@@ -96,6 +96,14 @@ bash tools/build_worker.sh ../AsmVsZombies pvz-worker-wine:rebuilt
 
 ## 实机复核
 
+在 Linux 或 WSL 中用同一个镜像验证两个独立游戏。脚本使用仓内泳池和雾夜布局、临时私有上下文和指定的本机游戏包，退出时仅关闭自己创建的对局。
+
+```bash
+python3 -B tools/verify_isolation.py --pvz ./pvz --game "$GAME_ZIP" --image pvz-worker-wine:rebuilt
+```
+
+先拒绝重复卡组，再核对两份场景的模式、卡组、阳光、初始旗数和选卡明牌。重开 A 后旧检查点必须失效。两局使用同名检查点，先只推进 A，再并行推进 13 和 27 tick。回退和关闭 A 后，B 的实例、观察、边界和状态摘要应保持不变，B 还须能推进和回退。本检查覆盖公开状态与恢复行为，未直接读取隐藏随机流。
+
 在源码目录执行 `python3 -B tests/quickstart.py "$GAME_ZIP"`，按 README 从 GitHub 安装两次，检查目录只有 CLI，再用仓内泳池测试布局随机开局、推进、回档并关闭。测试使用独立的临时 HOME。离线测试可追加 `--assets DIR` 指定已下载的发行目录。
 
 以下原生回归使用独立的固定测试输入，`REGRESSION_SCENE` 指向经过核对的雾夜 2022 旗选卡前存档清单。这些回归有特定的卡槽和事件前提，通用安装测试无需此输入。使用已下载的镜像、自己的游戏包以及上面构建的 pvz。每次选择新目录。重连测试会在临时目录强制中断它自己启动的 Daemon，等待 31 秒核对租约。结算测试使用有利种子和合成防线，只验证结算语义。
