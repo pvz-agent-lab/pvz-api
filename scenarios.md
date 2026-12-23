@@ -16,8 +16,8 @@
 
 ## 请求走哪条路径
 
-- **启动。** Go CLI 在受管模式下寻找或启动私有 Daemon，手动模式下使用指定的 socket。Python SDK 独立连接同一个 Unix socket。Daemon 将存档字节保存为 `game.dat`，把卡组等参数写为 `root.txt`，由 Docker 只读挂载。Worker 启动 Wine 和游戏，AvZ 读取起点。
-- **动作。** 受管 CLI 同步会话和写租约，再经 socket 提交 `commit.plant`。Daemon 核对边界、控制权和请求 ID 并登记意图。[Go Worker 适配器](cmd/pvz/worker.go)在 Daemon 进程内把动作写入 `request-N`。宿主私有目录映射到容器内的 `/out`，游戏线程上的 AvZ 直接读取请求并写回 `reply-N`。Daemon 核对并保存结果后回复客户端。[worker.sh](pvz_control/workers/wine/worker.sh)负责拉起和看护进程，不逐条转发动作。
+- **启动。** Go CLI 在受管模式下寻找或启动私有 Daemon，手动模式下使用指定的 socket。Python SDK 独立连接同一个 Unix socket。Daemon 将存档字节保存为 `game.dat`，把卡组等参数写为 `root.txt`，由 Docker 只读挂载。Worker 启动 Wine 和游戏，在线桥读取起点。
+- **动作。** 受管 CLI 同步会话和写租约，再经 socket 提交 `commit.plant`。Daemon 核对边界、控制权和请求 ID 并登记意图。[Go Worker 适配器](cmd/pvz/worker.go)在 Daemon 进程内把动作写入 `request-N`。宿主私有目录映射到容器内的 `/out`，游戏线程上的在线桥直接读取请求并写回 `reply-N`。Daemon 核对并保存结果后回复客户端。[worker.sh](pvz_control/workers/wine/worker.sh)负责拉起和看护进程，不逐条转发动作。
 - **查询。** 常规 `observe` 核对实例可用性，返回最近确认的游戏帧。读取不推进时钟。每次核验都用新随机标识向游戏线程查询，只有启动、异常诊断、恢复和关闭等管理操作需要 Docker。任何客户端写入都经过会话仲裁。
 
 ## 控制权
@@ -82,19 +82,27 @@ docker build -t pvz-worker-wine:local-kit - < worker-kit.tar.gz
 PVZ_IMAGE=pvz-worker-wine:local-kit ./pvz play --game "$GAME_ZIP" --scenario "$PVZ_SCENARIO"
 ```
 
-开发构建需要 Linux amd64、Go 1.24+。只有重建原生 Worker 才需要另备发布页中的 avz-source.tar.gz 和 i686 MinGW 工具镜像。
+开发构建需要 Linux amd64、Go 1.24+。只有重建原生 Worker 才需要预备固定的 AvZ 源码和 i686 MinGW 工具镜像。v0.3.1 的 avz-source.tar.gz 含旧版在线入口，只供该版回退。当前构建见[构建与发布](native/online/README.md#构建与发布)。
 
 ```bash
 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w' -o pvz ./cmd/pvz
 go test ./...
 python3 -B -m unittest discover -s tests
 # 可选，重编 Worker
-tar -xzf avz-source.tar.gz
+git clone https://github.com/pvz-agent-lab/AsmVsZombies.git ../AsmVsZombies
 docker build -t pvz-worker-wine:local - < Dockerfile
-bash tools/build_worker.sh ./avz-source pvz-worker-wine:rebuilt
+bash tools/build_worker.sh ../AsmVsZombies pvz-worker-wine:rebuilt
 ```
 
 ## 实机复核
+
+在 Linux 或 WSL 中用同一个镜像验证两个独立游戏。脚本使用仓内泳池和雾夜布局、临时私有上下文和指定的本机游戏包，退出时仅关闭自己创建的对局。
+
+```bash
+python3 -B tools/verify_isolation.py --pvz ./pvz --game "$GAME_ZIP" --image pvz-worker-wine:rebuilt
+```
+
+先拒绝重复卡组，再核对两份场景的模式、卡组、阳光、初始旗数和选卡明牌。重开 A 后旧检查点必须失效。两局使用同名检查点，先只推进 A，再并行推进 13 和 27 tick。回退和关闭 A 后，B 的实例、观察、边界和状态摘要应保持不变，B 还须能推进和回退。本检查覆盖公开状态与恢复行为，未直接读取隐藏随机流。
 
 在源码目录执行 `python3 -B tests/quickstart.py "$GAME_ZIP"`，按 README 从 GitHub 安装两次，检查目录只有 CLI，再用仓内泳池测试布局随机开局、推进、回档并关闭。测试使用独立的临时 HOME。离线测试可追加 `--assets DIR` 指定已下载的发行目录。
 
