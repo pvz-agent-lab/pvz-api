@@ -56,4 +56,4 @@ cd "$HOME/pvz-0.3.1"
 
 [场景、SDK 与构建](scenarios.md) · [离线轨迹](trajectory.md) · [架构](https://github.com/pvz-agent-lab/design/blob/main/repos/pvz-api/README.md) · [发行附件与校验值](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1)
 
-会话控制器管理写权限、分支和请求回执。游戏内的 [AvZ fork](https://github.com/pvz-agent-lab/avz) 执行操作并恢复检查点。Python 发行包为 `pvz-control`，导入名为 `pvz_control`，公开协议为 `pvz-control.v1`。
+会话控制器管理写权限、分支和请求回执。本仓的[在线桥](native/online/README.md)在游戏线程上调用 [AvZ](https://github.com/pvz-agent-lab/AsmVsZombies) 执行操作、精确推进和恢复检查点。Python 发行包为 `pvz-control`，导入名为 `pvz_control`，公开协议为 `pvz-control.v1`。
