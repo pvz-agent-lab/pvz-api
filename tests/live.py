@@ -51,7 +51,7 @@ def test_run(state):
 
 
 @contextmanager
-def daemon(game,state):
+def daemon(game,state, *, with_process=False):
     with tempfile.TemporaryDirectory(prefix='pvz-test-',dir='/tmp') as tmp:
         path=str(Path(tmp)/'test.sock')
         with (state/'daemon.log').open('ab') as log:
@@ -62,7 +62,7 @@ def daemon(game,state):
                 while not Path(path).is_socket():
                     check(proc.poll() is None and time.monotonic()<end,'daemon start failed')
                     time.sleep(.1)
-                yield path
+                yield (path, proc) if with_process else path
             finally:
                 if proc.poll() is None:
                     proc.terminate()
