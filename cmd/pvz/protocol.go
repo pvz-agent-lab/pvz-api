@@ -186,6 +186,12 @@ func validate(m M) string {
 	p := asMap(m["params"])
 	names := strings.Fields(spec)
 	size := len(names)
+	if cursor, exists := p["cursor"]; exists && op == "branch.list" {
+		if str(cursor) == "" {
+			return "invalid_cursor"
+		}
+		size++
+	}
 	if _, exists := p["scenario"]; op == "session.create" && exists {
 		size++
 	}

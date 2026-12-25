@@ -80,7 +80,9 @@ func dockerWithin(timeout time.Duration, args ...string) (string, error) {
 			return "", ctx.Err()
 		}
 		var exit *exec.ExitError
-		if errors.As(e, &exit) && bytes.Contains(exit.Stderr, []byte("No such")) {
+		// A missing Docker socket or mount does not prove that the worker exited.
+		if errors.As(e, &exit) && (bytes.Contains(exit.Stderr, []byte("No such container")) ||
+			bytes.Contains(exit.Stderr, []byte("No such object"))) {
 			return "", gone
 		}
 		return "", fmt.Errorf("docker %s: %w", args[0], e)
@@ -280,6 +282,13 @@ func (w *worker) ack() {
 	}
 }
 func (w *worker) close() error {
+	return w.closeAfter(nil)
+}
+
+func (w *worker) closeAfter(cause error) error {
+	if !validSID(w.SID) {
+		return errors.New("invalid worker name")
+	}
 	if w.Container != "" {
 		e := w.verify()
 		if e == nil {
@@ -291,6 +300,8 @@ func (w *worker) close() error {
 			}
 		} else if !errors.Is(e, gone) {
 			return e
+		} else if cause == nil {
+			cause = gone
 		}
 		for i := 0; i < 60; i++ {
 			_, e = docker("container", "inspect", w.Container)
@@ -303,23 +314,7 @@ func (w *worker) close() error {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	if !exists(w.box()) {
-		return nil
-	}
-	if e := private(w.box()); e != nil {
-		return e
-	}
-	for _, file := range []string{"probe.log", "waves.bin", "selfcheck.log", "raw-fp.csv", "finished"} {
-		if data, e := os.ReadFile(w.path(file)); e == nil {
-			if e = atomicFile(filepath.Join(w.folder, file), data); e != nil {
-				return e
-			}
-		}
-	}
-	if !validSID(w.SID) {
-		return errors.New("invalid worker name")
-	}
-	return os.RemoveAll(w.box())
+	return w.archiveMailbox(cause)
 }
 func validSID(id string) bool { return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == "" }
 

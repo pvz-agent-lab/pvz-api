@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,10 +11,13 @@ import (
 )
 
 type session struct {
+	db                *sql.DB
 	W                 worker
 	B, Root, Scenario M
 	Hash, Branch      string
-	Branches          []M
+	Branches          []M `json:"Branches,omitempty"` // pre-index journal, migration only
+	newBranch         M
+	tipChanged        bool
 	Saved             map[string]M
 	LogEnd            int64
 	Blocked           bool
@@ -139,8 +143,6 @@ func (s *session) read(op string) M {
 		s.W.Archive.report(info)
 	case "observe":
 		info["observation"] = observe(s)
-	case "branch.list":
-		info["branches"] = s.Branches
 	case "checkpoint.list":
 		out := make([]M, 0, len(s.Saved))
 		for _, cp := range s.Saved {
@@ -320,8 +322,8 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 				extra["fork_strategy"] = "native_restore"
 				extra["fallback_used"] = false
 			}
-			s.Branch = fmt.Sprint("b", len(s.Branches))
-			s.Branches = append(s.Branches, M{"branch": s.Branch, "root": s.B, "parent": parent})
+			s.Branch = fmt.Sprint("b", gen-1)
+			s.newBranch = M{"branch": s.Branch, "root": s.B, "parent": parent}
 		case "checkpoint.capture":
 			key := "cp-" + token()[:12]
 			s.Saved[key] = M{"checkpoint": key, "branch": s.Branch, "boundary": s.B, "state_hash": s.Hash, "handle": r["handle"]}
@@ -332,7 +334,7 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 	} else if phase == "fight" {
 		extra = failure(code)
 	}
-	s.Branches[len(s.Branches)-1]["tip"] = s.B
+	s.tipChanged = tick != oldTick || v != oldV || phase != before["phase"]
 	if e := s.event(q, before, r); e != nil {
 		return s.unknown(e)
 	}

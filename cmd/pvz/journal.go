@@ -34,9 +34,12 @@ func openBackend(cfg config) (*backend, error) {
 	if exists(file) && !exists(marker) {
 		return nil, errors.New("legacy state directory: finish the old game and use a new --state")
 	}
+	const indexedMarker = "pvz-go-v2\n"
+	indexed := false
 	if exists(marker) {
 		data, e := os.ReadFile(marker)
-		if e != nil || string(data) != "pvz-go-v1\n" || !exists(file) {
+		indexed = string(data) == indexedMarker
+		if e != nil || (!indexed && string(data) != "pvz-go-v1\n") || !exists(file) {
 			return nil, errors.New("incomplete or incompatible state directory")
 		}
 	}
@@ -49,9 +52,11 @@ func openBackend(cfg config) (*backend, error) {
  CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,fingerprint TEXT,operation TEXT,session_id TEXT,started REAL,ended REAL,status TEXT,response TEXT);
  CREATE TABLE IF NOT EXISTS live(slot INTEGER PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS pending(slot INTEGER PRIMARY KEY,data TEXT);
- UPDATE requests SET status='unknown' WHERE status='running';`)
-	if e == nil && !exists(marker) {
-		e = atomicFile(marker, []byte("pvz-go-v1\n"))
+ UPDATE requests SET status='unknown' WHERE status='running';` + historySchema)
+	// Fence older daemons before compacting the live cursor. A failed
+	// conversion remains retryable because we accept either live format.
+	if e == nil && !indexed {
+		e = atomicFile(marker, []byte(indexedMarker))
 	}
 	b := &backend{cfg: cfg, db: db}
 	if e == nil {
@@ -115,14 +120,18 @@ func (b *backend) finish(q, r M) error {
 		if b.game == nil {
 			_, e = tx.Exec("DELETE FROM live")
 		} else {
-			_, e = tx.Exec("INSERT OR REPLACE INTO live VALUES(1,?)", string(encode(b.game)))
+			e = b.game.writeLive(tx)
 		}
 		if e != nil {
 			return e
 		}
 	}
-	if e = tx.Commit(); e == nil && b.game != nil && status != "unknown" && !b.pending() {
-		b.game.W.ack()
+	if e = tx.Commit(); e == nil && b.game != nil && status != "unknown" {
+		b.game.newBranch = nil
+		b.game.tipChanged = false
+		if !b.pending() {
+			b.game.W.ack()
+		}
 	}
 	return e
 }
@@ -145,7 +154,7 @@ func (b *backend) recover() error {
 	if live == nil && intent == nil {
 		return nil
 	}
-	s := &session{Saved: map[string]M{}}
+	s := &session{db: b.db, Saved: map[string]M{}}
 	var q M
 	if live != nil {
 		if e := json.Unmarshal(live, s); e != nil {
@@ -168,6 +177,11 @@ func (b *backend) recover() error {
 	if !validSID(s.W.SID) {
 		return errors.New("bad session ID")
 	}
+	if live != nil {
+		if e := s.restoreHistory(); e != nil {
+			return e
+		}
+	}
 	w := &s.W
 	w.folder = b.folder(w.SID)
 	if e := w.verify(); e != nil {
@@ -175,6 +189,10 @@ func (b *backend) recover() error {
 			return e
 		}
 		// A missing container cannot be resurrected by a log. Old requests stay unknown.
+		// Keep the pending/live pointer until its private evidence is safe to retry.
+		if err := w.archiveMailbox(gone); err != nil {
+			return err
+		}
 		_, e = b.db.Exec("DELETE FROM pending;DELETE FROM live;")
 		return e
 	}
@@ -282,6 +300,9 @@ func (b *backend) execute(q M) M {
 			}
 			return project(s.W.folder, asMap(entry["receipt"]), num(p["target"]))
 		}
+		if op == "branch.list" {
+			return s.branchPage(id, str(p["cursor"]))
+		}
 		if readOnly(op) {
 			return s.read(op)
 		}
@@ -360,7 +381,7 @@ func (b *backend) execute(q M) M {
 	}
 	var result M
 	if op == "session.create" {
-		s = &session{W: worker{SID: sid, folder: b.folder(sid)}, Saved: map[string]M{}}
+		s = &session{db: b.db, W: worker{SID: sid, folder: b.folder(sid)}, Saved: map[string]M{}}
 		receipt, row, e := s.W.start(b.cfg, num(p["seed"]), sc)
 		if e != nil {
 			result = merge(failure("worker_start_failed", e), M{"session_id": sid, "unknown": false})
@@ -373,7 +394,7 @@ func (b *backend) execute(q M) M {
 				}
 			}
 			if result["unknown"] != true {
-				if cleanup := s.W.close(); cleanup != nil {
+				if cleanup := s.W.closeAfter(e); cleanup != nil {
 					result = s.unknown(cleanup)
 				}
 			}

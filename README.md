@@ -52,6 +52,8 @@ cd "$HOME/pvz-0.3.1"
 | 其他客户端已推进 | 遇到 `stale_observation` 或 `stale_generation`，先观察再决策。 |
 | 下载受限 | 从[发行页](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1)取得 install.sh、pvz-linux-amd64 和 pvz-worker-wine-linux-amd64.tar.gz，放在同一目录执行 `PVZ_ASSETS="$PWD" bash install.sh`。 |
 
+Worker 退出后，可在私有状态目录的 `sessions/<会话 ID>/diagnostics/archive.json` 查看归档结果。常规日志保留在会话目录，未确认的回执和临时文件隔离在 `diagnostics/mailbox/`，不能用于确认执行、投影轨迹或恢复游戏。若归档失败，保留原邮箱，检查日志读权限、目标目录和剩余空间。修复后重启原服务重试清理，勿重发结果未知的操作。若有 `first-failure.json`，可据此核对首次复制失败。请勿公开这些目录或文件。
+
 ## 开发与协议
 
 [场景、SDK 与构建](scenarios.md) · [离线轨迹](trajectory.md) · [架构](https://github.com/pvz-agent-lab/design/blob/main/repos/pvz-api/README.md) · [发行附件与校验值](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1)
