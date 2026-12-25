@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type cursor struct {
@@ -179,7 +180,9 @@ func (x *cursor) run(q M, name string) M {
 			return stale(supplied, x.At)
 		}
 		if name != "" {
-			if len([]rune(name)) > 80 || strings.TrimSpace(name) == "" || strings.HasPrefix(name, "cp-") || strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) != -1 {
+			// The alias stays in the local cursor. Only its checkpoint ID
+			// goes over the socket. Invalid UTF-8 would change on JSON save.
+			if !utf8.ValidString(name) || strings.TrimSpace(name) == "" || strings.HasPrefix(name, "cp-") || strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) != -1 {
 				return failure("invalid_checkpoint_name")
 			}
 			if x.Names[name] != "" {

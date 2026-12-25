@@ -46,6 +46,8 @@ SDK 对应 `client.can_plant(sid, slot, row, col)` 和 `client.collect(sid, item
 
 普通 play 在每个工作目录自动发现一个私有上下文。默认保存在 `$XDG_STATE_HOME/pvz-control-go`，未设置时位于 `~/.local/state/pvz-control-go`。显式使用 `--context DIR` 或 `PVZ_CONTEXT` 可切换，目录必须仅自己可读写。单个上下文仅交给一个操作者。名称映射保存在本地，快照属于同一游戏进程。最多同时保存 16 份。游戏或宿主进程消失后，日志不能代替内存快照。
 
+受管 CLI 的 `checkpoint capture --name NAME` 在本地保存名称，`checkout NAME` 和 `checkpoint release NAME` 先解析为检查点 ID。名称支持长文本和中文，须为可打印的有效 UTF-8，不能全为空白、以 `cp-` 开头或与现有名称重复。受操作系统命令行和本地存储可用性约束。名称映射的总大小独立于单次 RPC 的帧上限。调用者可用 `python3 tests/managed_names.py "$GAME_ZIP" "$NEW_PRIVATE_STATE"` 在全新 Linux 私有目录中复测。
+
 `session show` 只查状态，`observe` 会同步本地边界。写前核对缓存位置，30 秒租约过期且无人占用、局面未变时按需重新领取。主动 `lease release` 交接后，请显式 `lease acquire`。关闭后保留私有历史。不要公开上下文目录、原始 RNG 或原始 journal。旧系统活动状态不自动迁移，继续使用旧版本结束原局并选择新的空目录。
 
 ## Python 客户端和手动模式
