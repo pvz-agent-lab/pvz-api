@@ -18,7 +18,9 @@ query.can-plant 返回当前边界、卡槽、can_plant 及原生 plant_reject�
 
 SDK 对应 `client.can_plant(sid, slot, row, col)` 和 `client.collect(sid, item_id, at=boundary, lease=lease)`。完整观察新增 grid_items、mower_count、僵尸 slow、immobilized、eating、armor1_hp 和 armor2_hp。grid_items 的 value 随类型解释，核坑类型 2 的 value 为倒计时。小车为全场活跃数量。回档只恢复引擎与会话边界，策略的波首、已用卡和内部记忆由调用者同步恢复。
 
-从源码构建后可用 `PVZ_BIN="$PWD/pvz" python3 -B tests/pickup.py "$GAME_ZIP" "$proof/pickup"` 复核。proof 应指向 Linux 私有测试目录。
+从源码构建后可用 `PVZ_BIN="$PWD/pvz" python3 -B tests/pickup.py "$GAME_ZIP" "$proof/pickup"` 复核。proof 应指向 Linux 私有测试目录。设置 PVZ_IMAGE 可指定独立构建的镜像，重连和故障恢复测试也使用该变量。拾取测试在 tick 1038 分别选择同一屏幕像素内的两颗阳光，核对每次只有指定实例进入收集中状态。
+
+使用新 CLI 对旧镜像运行 `PVZ_IMAGE=pvz-worker-wine:0.3.1 python3 -B tests/pickup.py --legacy "$GAME_ZIP" "$proof/legacy"`，核对旧卡片只报告就绪状态、查询和拾取返回 unsupported_worker，随后仍可推进。
 
 ## 输入
 

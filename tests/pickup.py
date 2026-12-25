@@ -38,7 +38,18 @@ def exercise(sock, state):
             denied = cli(sock, 'plant', 10, 1, 4, '-s', sid, '--at', r['at'],
                          '--lease', lease, error='card_unavailable')
             check(denied['reason'] == 'insufficient_sun', 'missing rejection reason')
-            write(api.advance, 1100)
+            # Two fresh twin suns share a screen pixel at tick 1038.
+            write(api.advance, 1037)
+            pair = [x['id'] for x in view()['items'] if x['type'] == 4
+                    and (int(x['x']), int(x['y'])) == (40, 331)]
+            check(len(set(pair)) == 2, 'missing same-pixel pair')
+            stack = write(api.capture)['checkpoint']
+            for target in pair:
+                write(api.collect, target)
+                check([x['id'] for x in view()['items'] if x['collecting']] == [target],
+                      'same-pixel pickup selected the wrong item')
+                write(api.checkout, stack)
+            write(api.advance, 63)
             items = [x for x in view()['items'] if x['type'] == 4]
             check(len(items) >= 2, 'missing sun')
             target = items[0]['id']
@@ -86,15 +97,39 @@ def exercise(sock, state):
     path = state / 'pickup.pvz'
     export_native(state / 'sessions' / sid, path, record_id='pickup')
     recording = Recording.open(path)
-    check(len(recording.branch_ids) == 4, 'branch export')
+    check(len(recording.branch_ids) == 6, 'branch export')
     print('pickup, restore, query, refusal and offline export verified')
+
+
+def legacy(sock):
+    """Read an old Worker without inventing cost or accepting v4 actions."""
+    with Client(sock) as api:
+        r = api.create(233026638, scenario=FE_SCENARIO)
+        sid, lease = r['session_id'], r['lease']
+        try:
+            card = api.observe(sid)['observation']['cards'][0]
+            check(card['readiness_only'] and 'cost' not in card, 'legacy readiness')
+            reject('unsupported_worker', api.can_plant, sid, 1, 1, 4)
+            reject('unsupported_worker', api.collect, sid, 1, at=r['at'], lease=lease)
+            current = api.observe(sid)
+            check(current['at'] == r['at'] and current['state_hash'] == r['state_hash'],
+                  'legacy refusal changed state')
+            api.advance(sid, 1, at=r['at'], lease=lease)
+        finally:
+            api.close(sid, at=api.observe(sid)['at'], lease=lease)
+    print('legacy readiness, refusal and advance verified')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('game', type=Path)
     parser.add_argument('state', type=Path)
+    parser.add_argument('--legacy', action='store_true',
+                        help='set PVZ_IMAGE to an older Worker and verify fallback')
     args = parser.parse_args()
     folder = args.state.resolve()
     with test_run(folder), daemon(args.game.resolve(), folder) as sock:
-        exercise(sock, folder)
+        if args.legacy:
+            legacy(sock)
+        else:
+            exercise(sock, folder)
