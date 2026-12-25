@@ -3,10 +3,9 @@
 // Only the game thread ever touches the board or a checkpoint.
 struct LiveFight {
     int generation = 1, version = 0;
-    int serial = 0, nextHandle = 1;
+    int serial = 0;
     char instance[80] {};
     char requestId[97] = "root";
-    std::map<int, std::unique_ptr<ALiveCheckpoint>> checkpoints;
     bool blocked = false;
     AMainObject* terminalBoard = nullptr;
     const int startingRounds = AGetMainObject()->CompletedRounds();
@@ -56,11 +55,6 @@ struct LiveFight {
                        "\"seq\":%d,\"generation\":%d,\"version\":%d,"
                        "\"blocked\":%s,\"handles\":[",nonce,instance,requestId,serial-1,generation,
                        version,blocked?"true":"false");
-        bool comma=false;
-        for (const auto& cp:checkpoints) {
-            std::fprintf(f,"%s%d",comma?",":"",cp.first);
-            comma=true;
-        }
         std::fputc(']',f);
         if (ok==4 && !blocked && slot>=1 && slot<=10 && row>=1 && row<=root.rows() && col>=1 && col<=9) {
             auto& card=AGetMainObject()->SeedArray()[slot-1];
@@ -96,6 +90,44 @@ struct LiveFight {
         require(AClearFightFpFlags(&flags),"fp_after_collect");
         return AGetMainObject()->GameClock()==tick && item->IsCollected()
             ? "ok" : "unconfirmed_action";
+    }
+
+    // Select an ordinary plant by instance, never by guessing a layer.
+    const char* shovelPlant(uint32_t id) {
+        auto* b=AGetMainObject();
+        auto* target=APlant::FromId(id);
+        if (!target || target->IsDisappeared() || target->IsCrushed())
+            return "plant_missing";
+        const int row=target->Row(), col=target->Col(), type=target->Type();
+        // Pads, pots, shells, coffee, cannons and transforming imitators
+        // require their own targeting rules. No fallback to another layer.
+        if (row<0 || row>=root.rows() || col<0 || col>=9 || type<0 || type>=47 ||
+            type==16 || type==30 || type==33 || type==35)
+            return "unsupported_plant";
+        std::map<uint32_t,int> others;
+        for (int i=0;i<b->PlantCountMax();++i) {
+            auto& p=b->PlantArray()[i];
+            if (p.IsDisappeared() || &p==target) continue;
+            if (p.Row()==row && !p.IsCrushed() &&
+                ((p.Col()==col && p.Type()!=16 && p.Type()!=30 && p.Type()!=33) ||
+                 (p.Type()==47 && p.Col()+1==col)))
+                return "ambiguous_plant";
+            others.emplace(p.Id(),p.Hp());
+        }
+        const int tick=b->GameClock();
+        AAsm::ReleaseMouse();
+        AAsm::ShovelPlant((col+1)*80,AAsm::GridToOrdinate(row,col)+40);
+        AAsm::ReleaseMouse();
+        require(AClearFightFpFlags(),"fp_after_shovel_plant");
+        if (b->GameClock()!=tick) return "unconfirmed_action";
+        for (int i=0;i<b->PlantCountMax();++i) {
+            auto& p=b->PlantArray()[i];
+            if (p.IsDisappeared()) continue;
+            auto it=others.find(p.Id());
+            if (it==others.end() || it->second!=p.Hp()) return "unconfirmed_action";
+            others.erase(it);
+        }
+        return others.empty() ? "ok" : "unconfirmed_action";
     }
 
     int rejectReason=0;
@@ -201,34 +233,33 @@ struct LiveFight {
                 }
                 record(f,steps,"advance");
             }
-        } else if (is("plant") || is("shovel") || is("collect")) {
-            if (is("collect")) code=collect(static_cast<uint32_t>(x));
+        } else if (is("plant") || is("shovel") || is("collect") || is("shovel_plant")) {
+            if (is("shovel_plant")) code=shovelPlant(static_cast<uint32_t>(x));
+            else if (is("collect")) code=collect(static_cast<uint32_t>(x));
             else code=(is("plant") && x==0) ? "invalid_action" : action(is("shovel") ? 0 : x,y,z);
             if (!std::strcmp(code,"ok")) ++version;
             if (!std::strcmp(code,"unconfirmed_action")) blocked=true;
         } else if (is("capture")) {
-            if (checkpoints.size()>=16) code="checkpoint_limit";
-            else {
-                auto saved=std::make_unique<ALiveCheckpoint>();
-                if (!saved->Capture()) {
-                    code="capture_failed";
-                    blocked=true;
-                } else {
-                    bytes=saved->BoardBytes();
-                    handle=nextHandle++;
-                    checkpoints.emplace(handle,std::move(saved));
-                }
-            }
-        } else if (is("restore") || is("release")) {
-            auto it=checkpoints.find(x);
-            if (it==checkpoints.end()) code="checkpoint_missing";
-            else if (is("release")) checkpoints.erase(it);
+            handle=serial;
+        } else if (is("release")) {
+            // Ownership and retention are journal operations in files-v5.
+            handle=x;
+        } else if (is("restore")) {
+            ALiveCheckpoint saved;
+            char path[96];
+            std::snprintf(path,sizeof(path),"Z:/out/load-%d",serial);
+            auto* in=std::fopen(path,"rb");
+            bool loaded=false;
+            try { loaded=in && saved.ReadSnapshot(in); }
+            catch (const std::bad_alloc&) { loaded=false; }
+            if (in) std::fclose(in);
+            if (!loaded) code="invalid_snapshot";
             else {
                 ++generation;
                 version=0;
                 ACheckpointAudit audit;
-                const bool restored=recovering ? it->second->RestoreAfterLoss(terminalBoard, &audit)
-                                                : it->second->Restore(&audit);
+                const bool restored=recovering ? saved.RestoreAfterLoss(terminalBoard, &audit)
+                                                : saved.Restore(&audit);
                 std::fprintf(logFile,"restore seq=%d stage=%s rng=%d clocks=%d pools=%d fp=%d channels=%u loop_flags=%u\n",
                     serial,audit.stage,int(audit.rngChanged),int(audit.clocksChanged),
                     int(audit.poolsChanged),int(audit.fpChanged),audit.channelMask,audit.loopChanges);
@@ -239,13 +270,33 @@ struct LiveFight {
             }
         } else if (!is("observe")) code="unknown_operation";
 
+        // The operation and its save are separate facts. A failed disk write
+        // cannot turn a performed action into a rejection or cause a replay.
+        const char* saveStatus=nullptr;
+        if (!blocked && !std::strcmp(code,"ok") && (serial==0 || is("plant") ||
+            is("collect") || is("shovel") || is("shovel_plant") || is("capture"))) {
+            ALiveCheckpoint saved;
+            try {
+                if (!saved.Capture()) saveStatus="capture_failed";
+                else {
+                    char path[96];
+                    std::snprintf(path,sizeof(path),"Z:/out/save-%d",serial);
+                    auto* out=std::fopen(path,"wb");
+                    bool ok=out && saved.WriteSnapshot(out);
+                    if (out && std::fclose(out)) ok=false;
+                    saveStatus=ok ? "ready" : "snapshot_write_failed";
+                    bytes=saved.BoardBytes();
+                }
+            } catch (const std::bad_alloc&) { saveStatus="snapshot_allocation_failed"; }
+        }
         if (!blocked && !steps) record(f,0,op);
         const auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
         std::fputc('{',f);
+        if (saveStatus) std::fprintf(f,R"("snapshot":"%s",)",saveStatus);
         if (rejectReason) std::fprintf(f,R"("plant_reject":%d,)",rejectReason);
         if (serial==0) {
             writeChooserTypes(f);
-            std::fputs(R"("collect":true,)",f);
+            std::fputs(R"("collect":true,"shovel_plant":true,"durable":true,)",f);
             std::fprintf(f,R"("mode":%d,"scene":%d,"flags":%d,"rows":%d,"sun":%d,)",
                          root.mode, board->Scene(), board->CompletedRounds()*2, root.rows(), board->Sun());
         }

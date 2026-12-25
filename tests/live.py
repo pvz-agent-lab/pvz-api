@@ -13,8 +13,8 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from pvz_control import Client, ControlError
-from pvz_control.protocol import snapshot_hash
+from pvz_api import Client, ControlError
+from pvz_api.protocol import snapshot_hash
 
 BIN=Path(os.getenv('PVZ_BIN', ROOT/'pvz')).resolve()
 FE_SCENARIO=ROOT/'tests/fixtures/scenarios/fe-2022.json'

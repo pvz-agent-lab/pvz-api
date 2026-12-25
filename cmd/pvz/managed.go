@@ -32,7 +32,10 @@ func (x *cursor) finish(r M) M {
 		r["pending_request_id"] = intent["id"]
 		return r
 	}
-	if r["ok"] == true || r["error"] == "game_lost" && r["unknown"] == false {
+	// A failed publication does not put the plant back. Persist the
+	// actual cursor so the next command can retry only the save.
+	applied := r["error"] == "checkpoint_save_failed" && (r["action_applied"] == true || intent["op"] == "session.create")
+	if r["ok"] == true || applied || r["error"] == "game_lost" && r["unknown"] == false {
 		x.At = str(r["at"])
 		x.Last = str(intent["id"])
 		switch intent["op"] {
@@ -100,7 +103,7 @@ func (x *cursor) read(q M) M {
 				}
 			}
 		}
-		if len(live) != len(x.Names) {
+		if _, paged := asMap(q["params"])["after"]; !paged && r["next_after"] == nil && len(live) != len(x.Names) {
 			x.Names = live
 			if e := x.save(); e != nil {
 				return failure("context_save_failed", e)

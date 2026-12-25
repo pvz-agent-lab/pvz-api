@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 
 from live import check, cli, daemon, test_run, inspect_container
-from pvz_control.trajectory import Recording
-from pvz_control.trajectory.export_native import export_native
+from pvz_api.trajectory import Recording
+from pvz_api.trajectory.export_native import export_native
 
 
 def write_scenario(path):
@@ -84,6 +84,19 @@ def exercise(game, state):
     branch = Recording.open(tail).branch(capture['branch'])
     check([(f.phase, f.tick) for f in branch.frames()] == [('fight', 17111), ('round_complete', 17112)],
           'offline settlement mismatch')
+    if created.get('durable_commits'):
+        with daemon(game, state) as sock:
+            fresh = cli(sock, 'session', 'create', '--scenario', path, '--seed', 445)
+            sid, at, lease = fresh['session_id'], fresh['at'], fresh['lease']
+            try:
+                restored = write('checkout', cp)
+                check(restored['state_hash'] == capture['state_hash'], 'pre-settlement reload')
+                again = write('advance', 1200)
+                check(again['receipt']['trace_sha256'] == receipt['trace_sha256']
+                      and again['state_hash'] == end['state_hash'], 'settlement after reload')
+            finally:
+                check(cli(sock, 'session', 'close', '-s', sid, '--at', at,
+                          '--lease', lease)['closed'], 'fresh instance leaked')
     return dict(seed=445, scenario=created['scenario'], synthetic_layout=True,
                 previous_flags=before['flags'], previous_wave=before['observation']['wave'],
                 previous_tick=before['boundary']['tick'], flags=observed['flags'], ui=receipt['ui'],

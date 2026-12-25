@@ -4,6 +4,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,13 +14,18 @@ import (
 	"syscall"
 )
 
-const version = "0.4.0-dev"
-const usage = `pvz ` + version + ` | Linux x86-64 / WSL
+//go:embed VERSION
+var releaseVersion string
+
+var version = strings.TrimSpace(releaseVersion)
+var usage = `pvz ` + version + ` | Linux x86-64 / WSL
   pvz play --game GAME.zip --scenario FILE [--seed random|N]
   pvz observe [--brief]           pvz advance N
   pvz collect ITEM_ID             pvz query can-plant SLOT ROW COL
   pvz plant SLOT ROW COL          pvz shovel-shell ROW COL
-  pvz checkpoint capture [--name NAME] | list | release NAME_OR_ID
+  pvz shovel PLANT_ID
+  pvz checkpoint capture [--name NAME] | list [--after N] | release NAME_OR_ID
+  pvz commit list [--after N] | retry
   pvz checkout NAME_OR_ID         pvz branch list [--cursor start|TOKEN]
   pvz session show | list         pvz request show ID
   pvz lease acquire | renew | release
@@ -151,7 +157,7 @@ func run(args []string) M {
 		words = words[1:]
 	case "play":
 		op = "session.create"
-	case "plant", "shovel-shell", "collect":
+	case "plant", "shovel", "shovel-shell", "collect":
 		op = "commit." + op
 	case "close":
 		op = "session.close"
@@ -181,6 +187,15 @@ func run(args []string) M {
 		if cursor := o["cursor"]; cursor != "" {
 			p["cursor"] = cursor
 		}
+	case "commit.list", "checkpoint.list":
+		keys += "after "
+		if raw := o["after"]; raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil || n < 0 {
+				return bad()
+			}
+			p["after"] = n
+		}
 	case "checkpoint.capture":
 		keys += "name "
 	case "observe":
@@ -201,6 +216,8 @@ func run(args []string) M {
 		fields = []string{"item_id"}
 	case "commit.plant", "query.can-plant":
 		fields = []string{"slot", "row", "col"}
+	case "commit.shovel":
+		fields = []string{"plant_id"}
 	case "commit.shovel-shell":
 		fields = []string{"row", "col"}
 	case "checkout", "checkpoint.release":

@@ -35,6 +35,10 @@ docker run --pull=never --rm --network none --user "$(id -u):$(id -g)" --cap-dro
 kit="$tmp/worker-kit.tar.gz"
 (
     cd "$tmp/image"
+    # The worker runs as the caller UID, not the image build user.
+    # Only these public kit files enter the image. Keep private scratch dirs private.
+    chmod 755 pkg
+    chmod 644 pkg/* worker.sh game.py checksums AVZ-LICENSE native-manifest.json
     sha256sum -c checksums
     cat >Dockerfile <<'EOF'
 ARG BASE=debian:trixie-slim
@@ -46,7 +50,7 @@ COPY checksums worker.sh game.py AVZ-LICENSE native-manifest.json /
 WORKDIR /
 RUN sha256sum -c /checksums
 EOF
-    printf 'LABEL lab.pvz.runtime=files-v4 lab.pvz.avz="%s" lab.pvz.api="%s"\n' "$rev" "$api" >> Dockerfile
+    printf 'LABEL lab.pvz.runtime=files-v5 lab.pvz.avz="%s" lab.pvz.api="%s"\n' "$rev" "$api" >> Dockerfile
     printf 'LABEL lab.pvz.checksums="%s"\n' "$(paste -sd ';' checksums)" >> Dockerfile
     printf 'LABEL lab.pvz.archive-sha256="%s" lab.pvz.build="%s"\n' "$reference_archive" "$baseid" >> Dockerfile
     tar -czf "$kit" Dockerfile pkg worker.sh game.py AVZ-LICENSE checksums native-manifest.json

@@ -12,9 +12,9 @@ import unittest
 TESTS = Path(__file__).resolve().parent
 FIXTURES = TESTS / 'fixtures' / 'trajectory'
 sys.path.insert(0, str(TESTS.parent))
-from pvz_control.protocol import encode, snapshot_hash
-from pvz_control.trajectory import FrameRef, Recording, RecordingError
-from pvz_control.trajectory.export_native import export_native
+from pvz_api.protocol import encode, snapshot_hash
+from pvz_api.trajectory import FrameRef, Recording, RecordingError
+from pvz_api.trajectory.export_native import export_native
 
 
 class PublicSamples(unittest.TestCase):
@@ -23,8 +23,8 @@ class PublicSamples(unittest.TestCase):
         subprocess.run([sys.executable, '-B', '-c', """
 import sys
 for name in ('client', 'policies', 'tactics'):
-    sys.modules['pvz_control.' + name] = None
-from pvz_control.trajectory import Recording
+    sys.modules['pvz_api.' + name] = None
+from pvz_api.trajectory import Recording
 r = Recording.open('tests/fixtures/trajectory/hammer.pvz')
 assert r.branch_ids == ('root', 'keep', 'shovel')
 """], check=True, cwd=TESTS.parent)
@@ -126,6 +126,15 @@ class NativeExport(unittest.TestCase):
             reply['checkpoint'] = 'private-handle'
         self.db.execute("INSERT INTO requests VALUES(?,?,'test',?,?)",
                         (common['request_id'], op, 'failed' if refusal else 'succeeded', json.dumps(reply)))
+
+    def test_shovel_refusal_does_not_consume_a_frame(self):
+        self.add('commit.shovel', 'shovel_plant', dict(plant_id=77), 2, refusal='plant_missing')
+        self.add('advance', 'advance', dict(ticks=1), 3)
+        self.db.commit()
+        self.export()
+        record = Recording.open(self.path)
+        self.assertEqual(record.header['metadata']['rejections'][0]['code'], 'plant_missing')
+        self.assertEqual(list(record.branch('b1').actions()), [])
 
     def test_verified_refusals_are_not_actions(self):
         self.add('commit.plant', 'plant', dict(slot=1, row=1, col=4), 2, refusal='invalid_target')

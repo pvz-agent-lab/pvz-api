@@ -2,7 +2,7 @@
 
 ## 本地候选版的物品与卡片接口
 
-以下要求 0.4.0-dev 和 files-v4 Worker。公开 v0.3.1 安装器仍安装原版接口。
+拾取和费用查询需要 0.4.0-dev 客户端与 files-v4 或更新的 Worker。普通铲除及持久提交请使用配套的 files-v5 构建。公开 v0.3.1 安装器仍安装对应的已发布版本。
 
 ```bash
 ./pvz observe
@@ -44,7 +44,7 @@ SDK 对应 `client.can_plant(sid, slot, row, col)` 和 `client.collect(sid, item
 
 ## 控制权
 
-普通 play 在每个工作目录自动发现一个私有上下文。默认保存在 `$XDG_STATE_HOME/pvz-control-go`，未设置时位于 `~/.local/state/pvz-control-go`。显式使用 `--context DIR` 或 `PVZ_CONTEXT` 可切换，目录必须仅自己可读写。单个上下文仅交给一个操作者。名称映射保存在本地，快照属于同一游戏进程。最多同时保存 16 份。游戏或宿主进程消失后，日志不能代替内存快照。
+普通 play 在每个工作目录自动发现一个私有上下文。默认保存在 `$XDG_STATE_HOME/pvz-control-go`，未设置时位于 `~/.local/state/pvz-control-go`。显式使用 `--context DIR` 或 `PVZ_CONTEXT` 可切换，目录必须仅自己可读写。单个上下文仅交给一个操作者。名称映射只在当前受管会话有效。files-v5 将自动提交和手动检查点写入同一上下文的私有数据库。早期 Worker 的内存句柄仍限本进程。
 
 受管 CLI 的 `checkpoint capture --name NAME` 在本地保存名称，`checkout NAME` 和 `checkpoint release NAME` 先解析为检查点 ID。名称支持长文本和中文，须为可打印的有效 UTF-8，不能全为空白、以 `cp-` 开头或与现有名称重复。受操作系统命令行和本地存储可用性约束。名称映射的总大小独立于单次 RPC 的帧上限。调用者可用 `python3 tests/managed_names.py "$GAME_ZIP" "$NEW_PRIVATE_STATE"` 在全新 Linux 私有目录中复测。
 
@@ -66,7 +66,7 @@ echo "$run/control.sock"
 
 ```python
 import os
-from pvz_control import Client
+from pvz_api import Client
 
 with Client() as client:
     r = client.create(1773310299, scenario=os.environ["PVZ_SCENARIO"])
@@ -111,9 +111,28 @@ go build -o ./pvz ./cmd/pvz
 PVZ_BRANCH_TEST_BINARY="$PWD/pvz" go test -count=1 ./cmd/pvz -run TestBranch -v
 ```
 
+## Python 包与版本
+
+从 0.4 开发版开始，Python 发行名为 `pvz-api`，新代码使用 `pvz_api`。旧版 v0.3.1 随附的发行包为 `pvz-control 0.2.0`。新包兼容原有公共导入路径，两种写法使用相同的 Client、异常和轨迹对象。安装器将两个发行名视作不同的包。请在新虚拟环境中安装，或先移除旧发行包，避免覆盖同名兼容文件。依赖声明也需要改用新发行名。仅需要 CLI 时不用安装 Python 包。
+
+在配套源码目录中运行以下命令。开发版使用本地源码或已核对的 wheel。
+
+```sh
+python -m pip install .
+python -m pip check
+python -c "from importlib.metadata import version; print(version('pvz-api'))"
+```
+
+```python
+from pvz_api import Client
+from pvz_api.trajectory import Recording
+```
+
+CLI 和 Python 构建共用 [VERSION](cmd/pvz/VERSION)。开发版 CLI 显示 `0.4.0-dev`，Python 构建工具规范化为 `0.4.0.dev0`。正式版使用同一发布号。两者可分别安装。客户端按 `pvz-control.v1` 与 Daemon 通信，旧会话仍在原来的状态目录。额外功能以 Worker 实际声明为准。离线读档无需启动游戏。轨迹格式、事件规则版本和 Worker 文件通信版本分别维护。
+
 ## 调用者与事件解释
 
-v0.3.1 的 Python 包为 0.2.0。与已发布的 Go 客户端 v0.2.0 所附的 Python 包 0.1.1 相比，本次有不兼容改动。公共控制帧仍使用 `pvz-control.v1`。
+从旧的 Python 包 0.1.1 迁入 0.2.0 时，以下入口已有不兼容改动。公共控制帧仍使用 `pvz-control.v1`。
 
 | 原有依赖 | 现在的入口 |
 | --- | --- |
@@ -155,7 +174,7 @@ bash tools/build_worker.sh ../AsmVsZombies pvz-worker-wine:rebuilt
 python3 -B tools/verify_isolation.py --pvz ./pvz --game "$GAME_ZIP" --image pvz-worker-wine:rebuilt
 ```
 
-先拒绝重复卡组，再核对两份场景的模式、卡组、阳光、初始旗数和选卡明牌。重开 A 后旧检查点必须失效。两局使用同名检查点，先只推进 A，再并行推进 13 和 27 tick。回退和关闭 A 后，B 的实例、观察、边界和状态摘要应保持不变，B 还须能推进和回退。本检查覆盖公开状态与恢复行为，未直接读取隐藏随机流。
+先拒绝重复卡组，再核对两份场景的模式、卡组、阳光、初始旗数和选卡明牌。重开 A 后按能力验证旧 ID。files-v5 在兼容上下文可恢复，释放后再用必须被拒，另一上下文始终不能恢复。两局使用同名检查点，先只推进 A，再并行推进 13 和 27 tick。回退和关闭 A 后，B 的实例、观察、边界和状态摘要应保持不变，B 还须能推进和回退。本检查覆盖公开状态与恢复行为，未直接读取隐藏随机流。
 
 在源码目录执行 `python3 -B tests/quickstart.py "$GAME_ZIP"`，按 README 从 GitHub 安装两次，检查目录只有 CLI，再用仓内泳池测试布局随机开局、推进、回档并关闭。测试使用独立的临时 HOME。离线测试可追加 `--assets DIR` 指定已下载的发行目录。
 
@@ -196,3 +215,59 @@ PVZ_IMAGE=pvz-worker-wine:0.3.1 python3 -B tests/checkpoint_consistency.py \
 跨场景回归用 `python3 -B tests/restore_matrix.py "$GAME_ZIP" "$REGRESSION_SCENE" "$proof/matrix"`。程序用专用容器各生成一份白天和黑夜选卡前原生档，雾夜直接读取指定存档。每组使用两台独立 Worker，核对直接推进、捕获后推进和两次恢复后的摘要。可用 `--case day`、`--case night` 或 `--case fog` 单独复测。新生成的原生档身份只在各自实验内部比较。
 
 冻结小丑用例从固定种子运行到 tick 30883，再对相同输入执行一次直接推进和两次回档推进。三段都要匹配种植后状态、520 次更新的逐帧摘要与末帧状态。已发布的 v0.2.0 镜像在冻结小丑解冻时出现过偏差，运行此用例需要区分 CLI 与 Worker 的构建。仅升级 CLI 无法修复原生恢复行为。
+
+## 布局随机性与普通铲除
+
+`--seed` 是单局控制输入。布局在创建棋盘前设置游戏的全局 MT，首个自然阳光倒计时由原生初始化抽取。选卡阶段在生成生存出怪表之前，按既有协议设置棋盘种子、全局 MT 和当前线程 CRT。读档保留原有棋盘计时器。checkout 从检查点恢复，不重新设种。上述规则仅适用于本候选构建。跨构建、跨输入来源或丢失操作前缀时不能直接假定局面一致。
+
+普通铲除使用完整观察中 `plants[].id` 给出的十进制实例 ID。CLI 使用 `pvz shovel PLANT_ID`，SDK 使用 `client.shovel(sid, plant_id, at=at, lease=lease)`。成功回执返回 plant_id，同 tick 增加一次状态版本。仍需核对返回边界。底座、南瓜、咖啡豆、玉米炮、变身中的模仿者不接受普通铲除。铲南瓜继续使用 `shovel-shell ROW COL`。目标失效返回 plant_missing，特殊目标或重叠歧义分别返回 unsupported_plant 或 ambiguous_plant。旧 Worker 没有 shovel_plant 能力时返回 unsupported_worker。明确拒绝后可重新观察。执行未确认时先查原请求。
+
+```bash
+GAME_ZIP="$GAME_ZIP" python3 -B tests/layout_seed.py
+python3 -B tests/shovel.py "$GAME_ZIP" "$NEW_PRIVATE_STATE"
+```
+
+回归使用 24 旗泳池布局，同种子独立四局比较前 900 次更新，并从同一局的检查点按 234 和 666 分段重放。额外对照种子 101。铲除检查覆盖单层、带壳、带壳加荷叶、同 tick 操作及轨迹读回。为旧镜像显式设置 PVZ_IMAGE，使用另一个全新目录并追加 --legacy。
+
+## 本地预览包
+
+使用独立标签构建时，把同一标签写入 CLI 默认值。打包脚本按 CLI 的 version 输出选择镜像并核对套件、构建标识和摘要。仅用于可信的本地构建。先进入干净的 API 源码目录，提供已固定的 AvZ 仓库、独有镜像标签和新的输出目录。
+
+```bash
+PVZ_NATIVE_OUTPUT="$PWD/kit.tar.gz" bash tools/build_worker.sh "$AVZ" "$TAG"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-X main.imageTag=$TAG" -o pvz ./cmd/pvz
+python3 tools/package_preview.py ./pvz kit.tar.gz "$OUT"
+python3 tests/quickstart.py "$GAME_ZIP" --assets "$OUT" --version 0.4.0-dev --image "$TAG" --bridge files-v5
+```
+
+最后一条命令中的 --image 只用于断言编译期默认值。安装和开局不覆盖镜像。需要验证首次载入时，在隔离的空 Docker 引擎上执行最后一步。预览安装使用 `PVZ_ASSETS="$OUT" bash "$OUT/install.sh" "$NEW_DIR"`。仓库根目录的发布安装器仍指向 v0.3.1。
+
+## 持久提交与手动保存
+
+适用条件为匹配的 files-v5 CLI 与 Worker，创建回执中 `durable_commits=true`。旧版能力沿用原约定。成功建局以及种植、普通铲除、铲壳、拾取成功后，游戏暂停在已确认边界，控制器自动保存完整恢复材料。成功返回的 `commit_id` 可直接交给 `checkout`。一次推进只增加实际完成的更新数，`position` 中的 `commit_id` 与 `advance_offset` 分开表示来源及偏移。回档后 generation 变化。没有新增通用 FrameRef 加载或自动分叉合并。
+
+```bash
+export PVZ_CONTEXT="$HOME/my-pool-run"
+./pvz play --game "$GAME_ZIP" --scenario "$SCENE" --seed 42
+./pvz plant 1 1 2
+./pvz commit list
+./pvz close
+./pvz play --game "$GAME_ZIP" --scenario "$SCENE" --seed 42
+./pvz checkout COMMIT_ID
+```
+
+将 COMMIT_ID 换成之前回执里的完整 ID。必须保留同一上下文和相同的游戏包、Worker 镜像、场景及种子。随机开局请留存回执的实际 seed。新的 Worker 会使用自己的进程身份、租约和代次。只能向已建立的兼容战斗实例加载，判负后允许恢复。已经结算的旧实例只能观察或关闭，此时可另开兼容实例读回此前保存点。不能导入任意外部二进制，也不承诺跨构建重放。
+
+| 情况 | 结果及处理 |
+|---|---|
+| 确认动作成功并保存 | checkpoint_saved=true，commit_id 与 checkpoint 均指向该动作的新保存点 |
+| 游戏明确拒绝 | 保留原请求结果与已确认的拒绝证据，不产生提交。按错误码调整操作 |
+| 动作已执行，快照写入失败 | CLI 退出 2，SDK 抛 ControlError。checkpoint_save_failed、action_applied=true、unknown=false，返回新 at 和原回执。查询和续租仍可用，新的游戏写入被 commit_required 拦截。修复存储后调用 `pvz commit retry` 或 `client.retry_commit(sid, at=err.reply["at"], lease=lease)`，仅重存当前边界。请勿重发游戏动作。重启 Daemon 可恢复待保存状态，前提是 Worker 存活。若此时关闭或丢失游戏，仍有动作记录，但没有这次的已保存快照 |
+| 开局自动保存失败 | 使用异常回执的 session_id、at、lease 进行同样的保存重试。手动 capture 失败直接重试该 capture |
+| 请求结果未知、日志本身无法写入或连接中断 | 不假定拒绝或成功，先恢复服务并用 `pvz request show ID` 核对。顺利完成数据库提交之前，无法承诺断电后仍可读回 |
+| 当前范围内没有该 ID | checkpoint_missing。先检查上下文、构建、场景、种子及 ID |
+| 快照查找失败 | SQLite 读取失败返回 journal_error。元数据无法解码、身份不符或内容摘要错误返回 snapshot_corrupt。向 Worker 暂存文件失败返回 snapshot_unavailable。以上均在发送恢复命令前停止，保留原记录。若已执行恢复而原生读回不一致，则阻止继续写入，不自动降级到重算 |
+
+`commit list` 和 `Client.commits(sid, after=0)` 列出兼容的自动提交。手动存档用 `checkpoint capture` 和 `checkpoint list`。每页至多 128 条，存在 next_after 时用 `--after N` 获取下一页。分页不限制保存点总数。受管客户端的名称映射保存在私有 go-context.json 中，文件总大小不受单条 RPC 的 2 MiB 限制。文件仍须归当前用户所有，其他用户不得有访问权限。手动存档可以 release。自动提交随历史保留，不能被手动 release 删除。没有隐式淘汰，磁盘占用随提交增加，删除手动记录释放的 SQLite 空间可被后续写入复用。
+
+状态目录中的 journal.sqlite 含私有快照、原生状态和请求，不可公开分发。快照以 gzip 压缩，按 ID 加载。快照、请求结果和当前边界在同一 SQLite 事务发布。原生执行与这次事务之间仍有故障窗口，使用请求意图和原生回执恢复。测试仅在全新的私有 Linux 目录执行 `python3 -B tests/durable.py "$GAME_ZIP" "$NEW_PRIVATE_STATE"`，脚本会在该测试数据库主动注入存储故障。

@@ -13,7 +13,14 @@ import (
 	"time"
 )
 
-const imageTag = "pvz-worker-wine:" + version
+// A preview build can bind its own tag with -X main.imageTag=...
+var imageTag string
+
+func init() {
+	if imageTag == "" {
+		imageTag = "pvz-worker-wine:" + version
+	}
+}
 
 type config struct {
 	Game, Image, State, Socket, Owner string

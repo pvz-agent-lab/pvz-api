@@ -138,9 +138,9 @@ var params = map[string]string{
 	"session.list": "", "session.create": "seed", "session.show": "", "session.close": "",
 	"request.show": "id", "record.project": "id target", "observe": "", "advance": "ticks",
 	"lease.acquire": "", "lease.renew": "", "lease.release": "",
-	"checkpoint.capture": "", "checkpoint.list": "", "checkpoint.release": "checkpoint",
+	"commit.retry": "", "commit.list": "", "checkpoint.capture": "", "checkpoint.list": "", "checkpoint.release": "checkpoint",
 	"branch.list": "", "checkout": "checkpoint fork_strategy fallback_policy",
-	"commit.collect": "item_id", "query.can-plant": "slot row col",
+	"commit.collect": "item_id", "commit.shovel": "plant_id", "query.can-plant": "slot row col",
 	"commit.plant": "slot row col", "commit.shovel-shell": "row col",
 }
 
@@ -151,7 +151,7 @@ func needsSession(op string) bool {
 	return op != "session.list" && op != "session.create" && op != "request.show"
 }
 
-var ranges = map[string][2]int{"item_id": {1, 4294967295}, "seed": {1, 2147483647}, "ticks": {1, 5000}, "slot": {1, 10}, "row": {1, 6}, "col": {1, 9}, "target": {0, 4294967295}}
+var ranges = map[string][2]int{"plant_id": {1, 4294967295}, "item_id": {1, 4294967295}, "seed": {1, 2147483647}, "ticks": {1, 5000}, "slot": {1, 10}, "row": {1, 6}, "col": {1, 9}, "target": {0, 4294967295}}
 
 func validate(m M) string {
 	if m["protocol"] != protocol {
@@ -190,6 +190,12 @@ func validate(m M) string {
 	if cursor, exists := p["cursor"]; exists && op == "branch.list" {
 		if str(cursor) == "" {
 			return "invalid_cursor"
+		}
+		size++
+	}
+	if _, exists := p["after"]; exists && (op == "commit.list" || op == "checkpoint.list") {
+		if n, ok := integer(p["after"]); !ok || n < 0 {
+			return "invalid_after"
 		}
 		size++
 	}

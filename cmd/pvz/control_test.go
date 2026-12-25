@@ -110,7 +110,7 @@ func TestConfirmedTerminal(t *testing.T) {
 		s := &session{W: worker{SID: token(), folder: t.TempDir()}, B: M{"generation": 1, "tick": 9, "state_version": 8, "phase": "fight"}, Root: M{"flags": 2022}, Branches: []M{{"branch": "b0"}}}
 		row := M{"ui": 2, "tick": 10, "previous_flags": 2022, "flags": flags, "wave": 0, "event": "round_complete"}
 		r := M{"ui": 2, "code": "round_complete", "generation": 1, "version": 9, "frames": 1, "executed_ticks": 1, "blocked": true, "previous_flags": 2022, "flags": flags, "state_hash": stateHash(row)}
-		out := s.commit(request("advance", M{"ticks": 5000}), r, row, false)
+		out := s.commit(request("advance", M{"ticks": 5000}), r, row, false, nil)
 		if (out["outcome"] == "round_complete") != (flags == 2024) {
 			t.Fatal(out)
 		}

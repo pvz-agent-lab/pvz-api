@@ -1,6 +1,10 @@
 # EN 1051 在线游戏线程接口
 
-本目录的 `bridge.cpp`、`live.inc`、`scenario.inc` 和 `save_check.h` 以 [v0.3.1 发布包](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1) 中 AvZ 提交 `351c58dff7c03c8e69c7ce7bfcae7afec696eb15` 的 `runtime/online` 源码为基础，保留[原许可](LICENSE)。本仓维护游戏线程入口、files-v4 文件通信、场景适配及最终 DLL。AvZ 提供通用键控、随机性、推进和恢复能力。构建不读取游戏、存档、测试代码或阵型。
+本目录的 `bridge.cpp`、`live.inc`、`scenario.inc` 和 `save_check.h` 以 [v0.3.1 发布包](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1) 中 AvZ 提交 `351c58dff7c03c8e69c7ce7bfcae7afec696eb15` 的 `runtime/online` 源码为基础，保留[原许可](LICENSE)。本仓维护游戏线程入口、files-v5 文件通信、场景适配及最终 DLL。AvZ 提供通用键控、随机性、推进和恢复能力。构建不读取游戏、存档、测试代码或阵型。
+
+## files-v5 持久化
+
+根回执声明 `durable=true`。游戏线程在建局、成功操作及显式 capture 时生成一份短命的私有快照，将流写到 `save-N`，关闭后再发布该序号的回执。回执的 code 表示游戏结果，snapshot 表示暂存结果。只有控制器完成数据库事务才能返回 checkpoint_saved。DLL 不常驻保存快照集合，inspect 的 handles 为空。控制器核对同一构建、输入、完整性和来源，在发布 restore 请求前原子写入 `load-N`。恢复后核对读回状态与原边界，再公布新代次。确认日志落盘后清理本次请求的临时文件。客户端不能指定流文件路径。使用见[持久提交与手动保存](../../scenarios.md#持久提交与手动保存)。
 
 ## files-v4 增量
 
@@ -74,13 +78,13 @@ EN 1051 的这类存档从文件偏移 0x14 开始对应主对象偏移 0x164。
 | 战斗时钟 | 0x5568 | 0x5418 |
 | 波次 | 0x557c | 0x542c |
 
-例如 `tutorial/scripts/dsl_jing_dian_4/game1_14.dat` 虽为第 0 波，战斗时钟已为 477374。重新选卡会破坏已有战斗状态，因此应拒绝。普通存档不包含确定性执行所需的全部边界信息；本接口不支持中途续局或跨进程恢复检查点。
+例如 `tutorial/scripts/dsl_jing_dian_4/game1_14.dat` 虽为第 0 波，战斗时钟已为 477374。重新选卡会破坏已有战斗状态，因此应拒绝。普通存档不包含确定性执行所需的全部边界信息；普通存档接口仅接受选卡前起点。files-v5 自己生成的私有快照另有匹配构建下的重载路径。
 
 ## 战斗和生命周期
 
 [在线请求循环](live.inc)只在原游戏线程处理命令。每局的控制进程是私有文件通道的唯一命令发送者。DLL 写入逐帧记录与回执后原子改名。控制端断开时，游戏完成已收到的有界命令，然后在命令边界等待。实例发现、租约、请求去重、逻辑分支与策略由游戏外部处理。
 
-只读 `inspect` 在命令之间应答，不推进游戏或占用命令序号。状态行回显挑战值 `nonce`，并提供原生 `instance`、`seq`、`last_request`、`generation`、`version`、`blocked` 和进程内检查点 `handles`。可读的棋盘还提供状态行之前的一帧观测。控制进程应核对实例、请求、边界、摘要和句柄集合，逻辑分支身份从该局已确认的日志取得。多次恢复同一快照也要换代，防止旧决定写入。
+只读 `inspect` 在命令之间应答，不推进游戏或占用命令序号。状态行回显挑战值 `nonce`，并提供原生 `instance`、`seq`、`last_request`、`generation`、`version`、`blocked` 和旧版进程内检查点 `handles`。可读的棋盘还提供状态行之前的一帧观测。控制进程应核对实例、请求、边界、摘要和句柄集合，逻辑分支身份从该局已确认的日志取得。多次恢复同一快照也要换代，防止旧决定写入。
 
 空闲时沿用命令循环的 5 ms 休眠，每两次循环探测挑战文件是否出现，仅在有文件时尝试原子改名。约 10 ms 是空闲探测间隔，不保证响应时限。推进期间先完成已接收的命令，再响应挑战。
 

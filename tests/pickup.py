@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 from live import Client, FE_SCENARIO, check, cli, daemon, reject, test_run
-from pvz_control.trajectory import Recording
-from pvz_control.trajectory.export_native import export_native
+from pvz_api.trajectory import Recording
+from pvz_api.trajectory.export_native import export_native
 
 
 def exercise(sock, state):

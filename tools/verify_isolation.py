@@ -99,6 +99,11 @@ def verify(args, root):
             check(second["scenario"]["save_sha256"] == spec["sha256"], "wrong native save")
         fresh = a.start(pool)
         check(first["instance_id"] != fresh["instance_id"], "reused game identity")
+        b.call("checkout", old, expected_error="checkpoint_missing")
+        if fresh.get("durable_commits"):
+            restored = a.call("checkout", old)
+            check(restored["state_hash"] == first["state_hash"], "durable checkpoint mismatch")
+            a.call("checkpoint", "release", old)
         a.call("checkout", old, expected_error="checkpoint_missing")
         for key in ("instance_id", "container_id", "session_id", "socket"):
             check(fresh[key] and fresh[key] != second[key], f"shared {key}")
