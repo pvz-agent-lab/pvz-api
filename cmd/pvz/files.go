@@ -72,7 +72,10 @@ func readPrivate(path string, v any) error {
 	if e != nil {
 		return e
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) || st.Size() > limit {
+	// A cursor contains aliases accumulated across many RPCs. It is never
+	// sent as a single frame. Keep the bound for small service/profile files.
+	_, localCursor := v.(*cursor)
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) || (!localCursor && st.Size() > limit) {
 		return errors.New("invalid private file")
 	}
 	data, e := io.ReadAll(f)
