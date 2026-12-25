@@ -282,6 +282,9 @@ func (b *backend) execute(q M) M {
 			}
 			return project(s.W.folder, asMap(entry["receipt"]), num(p["target"]))
 		}
+		if op == "query.can-plant" {
+			return s.canPlant(p)
+		}
 		if readOnly(op) {
 			return s.read(op)
 		}

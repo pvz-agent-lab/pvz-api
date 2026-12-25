@@ -46,7 +46,7 @@ COPY checksums worker.sh game.py AVZ-LICENSE native-manifest.json /
 WORKDIR /
 RUN sha256sum -c /checksums
 EOF
-    printf 'LABEL lab.pvz.runtime=files-v3 lab.pvz.avz="%s" lab.pvz.api="%s"\n' "$rev" "$api" >> Dockerfile
+    printf 'LABEL lab.pvz.runtime=files-v4 lab.pvz.avz="%s" lab.pvz.api="%s"\n' "$rev" "$api" >> Dockerfile
     printf 'LABEL lab.pvz.checksums="%s"\n' "$(paste -sd ';' checksums)" >> Dockerfile
     printf 'LABEL lab.pvz.archive-sha256="%s" lab.pvz.build="%s"\n' "$reference_archive" "$baseid" >> Dockerfile
     tar -czf "$kit" Dockerfile pkg worker.sh game.py AVZ-LICENSE checksums native-manifest.json
