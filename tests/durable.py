@@ -143,6 +143,9 @@ def run(game, state):
 
 def managed(game, folder):
     env = {k: v for k, v in os.environ.items() if not k.startswith('PVZ_')}
+    # Match the direct daemon fixture even if a stale development tag exists.
+    if os.getenv("PVZ_IMAGE"):
+        env["PVZ_IMAGE"] = os.environ["PVZ_IMAGE"]
     env.update(GAME_ZIP=str(game), PVZ_CONTEXT=str(folder))
 
     def restrict_temp_write():
@@ -157,8 +160,10 @@ def managed(game, folder):
               f"{args[0]} got {r.get('error')}, expected {error}")
         return r
 
-    call('play', '--scenario', str(SCENE), '--seed', '42')
+    created = call('play', '--scenario', str(SCENE), '--seed', '42')
     try:
+        check(created.get('durable_commits') and created.get('checkpoint_saved'),
+              'managed test needs a Worker with durable commits')
         deny_save(folder / 'state')
         failed = call('plant', '1', '1', '2', error='checkpoint_save_failed')
         check(failed['action_applied'] and failed['retry'] == 'commit.retry', 'CLI missing warning')
