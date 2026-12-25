@@ -204,6 +204,10 @@ void update() {
     if (!entered && ui==AAsm::MENU && app->MPtr(0x82c)) {
         entered=true;
         app->TickMs()=1;
+        // Day layouts draw the first sun timer during board creation, before
+        // setup() anchors the wave and fight streams. Keep the native draw.
+        // A native save supplies its own pre-existing board and timers.
+        if (!root.saved()) seedGlobalMT();
         AAsm::EnterGame(root.mode);
         return;
     }

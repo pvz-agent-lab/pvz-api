@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from pvz_control import Client, ControlError
+from pvz_api import Client, ControlError
 
 
 def replay(client,route):

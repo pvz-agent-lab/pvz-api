@@ -123,7 +123,7 @@ func TestBranchCLIAndSDK(t *testing.T) {
 	}
 	cmd := exec.Command("python3", "-B", "-c", `
 import sys
-from pvz_control import Client, ControlError
+from pvz_api import Client, ControlError
 sid = sys.argv[2]
 with Client(sys.argv[1]) as c:
     try:

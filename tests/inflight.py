@@ -5,7 +5,7 @@ import socket
 import time
 
 from live import Client, FE_SCENARIO, check, daemon, inspect_container, reject, test_run
-from pvz_control.protocol import VERSION, send
+from pvz_api.protocol import VERSION, send
 
 
 def exercise(game, state):

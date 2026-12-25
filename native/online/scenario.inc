@@ -55,6 +55,12 @@ struct Root {
 
 Root root{};
 
+void seedGlobalMT() {
+    unsigned localSeed=seed;
+    asm volatile("movl $0x75a910, %%eax; movl $0x5a9890, %%edx; call *%%edx"
+        : "+c"(localSeed) : : "eax","edx","cc","memory");
+}
+
 void setup(AMainObject* b) {
     if (root.saved()) {
         constexpr char path[] = "Z:/scenario/game.dat";
@@ -102,9 +108,7 @@ void setup(AMainObject* b) {
     // EN 1051: seed board, global MT and thread-local CRT before generating
     // the survival wave table, exactly once per root. Never reseed a checkout.
     b->MRef<unsigned>(0x561c)=seed;
-    unsigned localSeed=seed;
-    asm volatile("movl $0x75a910, %%eax; movl $0x5a9890, %%edx; call *%%edx"
-        : "+c"(localSeed) : : "eax","edx","cc","memory");
+    seedGlobalMT();
     require(AWriteEngineCrtRand(seed)==seed, "crt_seed");
     auto* board=b;
     asm volatile("movl $0x40abb0, %%edx; call *%%edx"

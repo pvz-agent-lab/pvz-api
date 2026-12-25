@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 
 from live import BIN, Client, check, daemon, test_run
-from pvz_control.scenario import Scenario
+from pvz_api.scenario import Scenario
 
 
 CASES = {

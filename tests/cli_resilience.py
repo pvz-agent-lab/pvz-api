@@ -7,8 +7,8 @@ import subprocess
 import time
 
 from live import BIN, check, inspect_container
-from pvz_control.trajectory import Recording
-from pvz_control.trajectory.export_native import export_native
+from pvz_api.trajectory import Recording
+from pvz_api.trajectory.export_native import export_native
 
 
 def exercise(game, scenario, state):

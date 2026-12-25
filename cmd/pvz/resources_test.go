@@ -9,6 +9,11 @@ func TestResourceRequestScope(t *testing.T) {
 		id    int
 		valid bool
 	}{{0, false}, {-1, false}, {3748200448, true}, {4294967295, true}, {4294967296, false}} {
+		shovel := request("commit.shovel", M{"plant_id": tc.id})
+		shovel["session_id"], shovel["lease"], shovel["at"] = token(), token(), "1:10:1"
+		if (validate(shovel) == "") != tc.valid || readOnly("commit.shovel") {
+			t.Fatalf("plant %d", tc.id)
+		}
 		q := request("commit.collect", M{"item_id": tc.id})
 		q["session_id"], q["lease"], q["at"] = token(), token(), "1:10:1"
 		if (validate(q) == "") != tc.valid || readOnly("commit.collect") {

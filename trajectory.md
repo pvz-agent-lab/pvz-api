@@ -17,7 +17,7 @@ v0.3.0 导出器把已核实的无副作用拒绝写入可选的 `header.metadat
 ## 从实录读取
 
 ```python
-from pvz_control.trajectory import FrameRef, Recording
+from pvz_api.trajectory import FrameRef, Recording
 
 r = Recording.open("tests/fixtures/trajectory/recovery.pvz")
 route = r.branch("b1")
@@ -46,7 +46,7 @@ print(r.diff("b0", "b1"))
 下面用合成数据说明写法。Writer 独占创建新路径，成功退出上下文时封存。显式调用 `abort()` 或异常退出会留下未封存文件。写入者串行提交，不得重用记录身份指代不同历史。
 
 ```python
-from pvz_control.trajectory import FrameRef, Writer
+from pvz_api.trajectory import FrameRef, Writer
 
 with Writer("example.pvz", record_id="example", build={"id": "synthetic"},
             root={"id": "example-start"}, coverage={"state": ["sun"], "events": []}) as w:
@@ -98,3 +98,11 @@ with Writer("example.pvz", record_id="example", build={"id": "synthetic"},
 `coverage.events` 列出已采集的原生事件种类。采集时帧上的 `events` 为有序 `{"kind": ..., "data": {...}}` 数组，`missing_events` 可逐帧声明漏采种类。若全部种类漏采，允许省略 `events`。只有采集声明和覆盖完整时才可用空列表排除对应事件。两份样例的命中和伤害来源通道均未采集。
 
 同版本可增加不改变既有含义的可选元数据，消费者可忽略。改变必需字段、时间语义或操作种类需升级格式。本 Reader 对未知格式或行类型报 `unsupported_version`。`RecordingError.code` 另可区分 `unsealed`（无封存行）、`truncated`（压缩流或行被截断）、`missing_segment`（序号跳跃）和 `corrupt`（摘要、结构或边界不一致）。这些文件都不能当作已校验记录读取。
+
+### 普通铲除
+
+`commit.shovel` 的参数为 `plant_id`，取值 1 至 4294967295。导出时核对前帧存在该未压扁实例，后帧仅移除指定对象，保留其余植物及其状态。成功动作占一个同 tick 边界。明确且无变化的拒绝只进入拒绝审计。旧 Reader 不认识此操作，读取新轨迹需同步更新 Reader。区分命令导致的移除与自然消失，移除前的 HP 不计作一次伤害。
+
+### files-v5 提交和重载
+
+同一录制内，自动提交绑定成功动作后的实际帧。保存失败但已确认生效的动作仍保留为一次动作。commit.retry 对应同边界的 capture，不能新增游戏动作。若 checkout 引用的是此前另一个 Worker 的快照，当前文件中缺少那段历史，导出器把恢复边界作为独立根，保留 external_root 中的来源会话摘要、原生序号与状态摘要，并校验 checkout 证据。不会把新进程的临时开局当成原路线父帧。此类文件需要支持外部根的 Reader。恢复流、原始随机状态、原始会话 ID、写租约和检查点句柄均不作为轨迹内容导出。

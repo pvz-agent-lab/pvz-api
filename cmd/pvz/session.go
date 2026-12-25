@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 
 type session struct {
 	db                *sql.DB
+	Offset            int
+	Scope, Head       string
+	Unsaved           M
 	W                 worker
 	B, Root, Scenario M
 	Hash, Branch      string
@@ -95,7 +99,15 @@ func (s *session) describe(problem string) M {
 	alive := problem == ""
 	m := M{"session_id": s.W.SID, "worker_id": s.W.name(), "instance_id": s.W.Instance, "container_id": s.W.Container, "prefix_id": "prefix-" + s.W.SID,
 		"branch": s.Branch, "at": position(s.B), "boundary": s.B, "scenario": s.Scenario, "flags": s.Root["flags"], "state_hash": s.Hash,
-		"lease_active": s.active(), "worker_alive": alive, "blocked": !alive || s.Blocked || phase != "fight", "checkout_allowed": alive && !s.Blocked && phase != "round_complete" && len(s.Saved) > 0}
+		"lease_active": s.active(), "worker_alive": alive, "blocked": !alive || s.Blocked || phase != "fight", "checkout_allowed": alive && !s.Blocked && phase != "round_complete" && (len(s.Saved) > 0 || s.Head != "") && s.Unsaved == nil}
+	if s.Head != "" {
+		m["position"] = M{"commit_id": s.Head, "advance_offset": s.Offset}
+	}
+	m["durable_commits"] = s.durable()
+	if s.Unsaved != nil {
+		delete(m, "position")
+		m["unsaved"] = s.Unsaved
+	}
 	if !alive {
 		m["worker_error"] = problem
 	}
@@ -118,6 +130,9 @@ func (s *session) auth(q M) string {
 		return "stale_observation"
 	}
 	if op != "session.close" && !strings.HasPrefix(op, "lease.") {
+		if s.Unsaved != nil && op != "commit.retry" {
+			return "commit_required"
+		}
 		if s.Blocked {
 			return "worker_blocked"
 		}
@@ -164,6 +179,8 @@ func (s *session) run(q M) M {
 	op, id, p := str(q["op"]), str(q["request_id"]), asMap(q["params"])
 	var args [3]int
 	var command string
+	var cp M
+	var compressed []byte
 	switch op {
 	case "lease.acquire":
 		g := s.grant(id)
@@ -183,6 +200,12 @@ func (s *session) run(q M) M {
 	case "advance":
 		command = "advance"
 		args[0] = num(p["ticks"])
+	case "commit.shovel":
+		if s.Root["shovel_plant"] != true {
+			return failure("unsupported_worker")
+		}
+		command = "shovel_plant"
+		args[0] = int(int32(num(p["plant_id"])))
 	case "commit.collect":
 		if s.Root["collect"] != true {
 			return failure("unsupported_worker")
@@ -196,16 +219,28 @@ func (s *session) run(q M) M {
 			command = "shovel"
 		}
 		args = [3]int{num(p["slot"]), num(p["row"]), num(p["col"])}
+	case "commit.retry":
+		if !s.durable() {
+			return failure("unsupported_worker")
+		}
+		if s.Unsaved == nil {
+			return failure("nothing_to_commit")
+		}
+		command = "capture"
 	case "checkpoint.capture":
 		command = "capture"
 	case "checkout", "checkpoint.release":
-		cp := s.Saved[str(p["checkpoint"])]
-		if cp == nil {
-			return failure("checkpoint_missing")
+		var err error
+		cp, compressed, err = s.checkpoint(str(p["checkpoint"]))
+		if err != nil {
+			return checkpointError(err)
 		}
 		args[0] = num(cp["handle"])
 		command = "restore"
 		if op == "checkpoint.release" {
+			if cp["automatic"] == true {
+				return failure("immutable_commit")
+			}
 			command = "release"
 		}
 	default:
@@ -216,6 +251,14 @@ func (s *session) run(q M) M {
 		// operations available so an expired owner can still clean up.
 		return merge(s.describe(problem), failure(problem), M{"unknown": false})
 	}
+	if op == "checkout" && s.durable() {
+		if err := s.stage(cp, compressed); err != nil {
+			if errors.Is(err, errSnapshotCorrupt) {
+				return checkpointError(err)
+			}
+			return failure("snapshot_unavailable", err)
+		}
+	}
 	if err := s.W.send(command, s.B, args, id); err != nil {
 		return s.unknown(err)
 	}
@@ -223,7 +266,7 @@ func (s *session) run(q M) M {
 	if err != nil {
 		return s.unknown(err)
 	}
-	return s.commit(q, r, row, false)
+	return s.commit(q, r, row, false, cp)
 }
 func (s *session) unknown(e error) M {
 	s.Blocked = true
@@ -262,7 +305,7 @@ func (s *session) event(q, before, r M) error {
 }
 
 // Validate the native result before moving the authoritative cursor.
-func (s *session) commit(q, r, row M, recovered bool) M {
+func (s *session) commit(q, r, row M, recovered bool, cp M) M {
 	op, p, code := str(q["op"]), asMap(q["params"]), str(r["code"])
 	before := s.B
 	gen, tick, v, n := num(r["generation"]), num(row["tick"]), num(r["version"]), num(r["executed_ticks"])
@@ -291,6 +334,16 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 		case op == "session.create":
 			valid = valid && code == "ok" && gen == 1 && v == 0 && n == 0 && num(row["wave"]) == 0
 			s.Root = r
+			if s.durable() {
+				var profile M
+				if err := readPrivate(filepath.Join(s.W.folder, "profile.json"), &profile); err != nil {
+					return s.unknown(err)
+				}
+				for _, key := range []string{"session_id", "worker_id", "prefix_id"} {
+					delete(profile, key)
+				}
+				s.Scope = hash(profile)
+			}
 			s.Scenario = asMap(p["scenario"])
 			extra["seed"] = p["seed"]
 			s.W.Archive.report(extra)
@@ -298,7 +351,6 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 				extra = merge(extra, s.grant(str(q["request_id"])))
 			}
 		case op == "checkout" && code == "ok":
-			cp := s.Saved[str(p["checkpoint"])]
 			valid = valid && cp != nil && gen == oldGen+1 && v == 0 && r["state_hash"] == cp["state_hash"] && tick == num(asMap(cp["boundary"])["tick"])
 		default:
 			steps, change := 0, 0
@@ -307,7 +359,7 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 					steps = num(p["ticks"])
 					change = steps
 				}
-				if strings.HasPrefix(op, "commit.") {
+				if strings.HasPrefix(op, "commit.") && op != "commit.retry" {
 					change = 1
 				}
 			}
@@ -325,27 +377,52 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 	s.B = M{"session_id": s.W.SID, "generation": gen, "tick": tick, "state_version": v, "phase": phase}
 	s.Hash = str(r["state_hash"])
 	s.Row = row
+	if op == "advance" && s.durable() {
+		s.Offset += n
+	}
 	if code == "ok" {
 		switch op {
 		case "session.create", "checkout":
 			var parent M
 			if op == "checkout" {
-				cp := s.Saved[str(p["checkpoint"])]
 				parent = M{"branch": cp["branch"], "boundary": cp["boundary"], "checkpoint": cp["checkpoint"]}
+				if s.durable() {
+					parent["session_id"] = cp["session_id"]
+					parent["state_hash"] = cp["state_hash"]
+					parent["seq"] = cp["seq"]
+					s.Head = str(cp["base"])
+					s.Offset = num(cp["offset"])
+					if cp["automatic"] == true {
+						s.Head = str(cp["checkpoint"])
+						s.Offset = 0
+					}
+					extra["restore_source"] = parent
+				}
 				extra["fork_strategy"] = "native_restore"
 				extra["fallback_used"] = false
 			}
 			s.Branch = fmt.Sprint("b", gen-1)
 			s.newBranch = M{"branch": s.Branch, "root": s.B, "parent": parent}
+		case "commit.shovel":
+			extra["plant_id"] = p["plant_id"]
 		case "checkpoint.capture":
+			if s.durable() {
+				break
+			}
 			key := "cp-" + token()[:12]
 			s.Saved[key] = M{"checkpoint": key, "branch": s.Branch, "boundary": s.B, "state_hash": s.Hash, "handle": r["handle"]}
 			extra["checkpoint"] = key
 		case "checkpoint.release":
-			delete(s.Saved, str(p["checkpoint"]))
+			if !s.durable() {
+				delete(s.Saved, str(p["checkpoint"]))
+			}
 		}
 	} else if phase == "fight" {
 		extra = failure(code)
+		if strings.HasPrefix(op, "commit.") && op != "commit.retry" {
+			extra["action_applied"] = false
+			extra["checkpoint_saved"] = false
+		}
 		if op == "commit.plant" && len(list(row["cards"])) >= num(p["slot"]) && num(p["slot"]) > 0 {
 			card := cardView(row, num(p["slot"]))
 			extra["card"] = card

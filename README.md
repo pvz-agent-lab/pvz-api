@@ -40,7 +40,7 @@ cd "$HOME/pvz-0.3.1"
 - 一轮结算时返回 `outcome=round_complete`、结算前旗数 `previous_flags` 和新旗数 `flags`。此时可以观察或关闭，暂不支持继续下一轮或回退上一轮。
 - 控制服务退出后下一次调用会尝试接回仍存活的 Worker。遇到 `pending_request`，用 `./pvz session show` 或 `./pvz session list` 取得 `pending_request_id`，再运行 `./pvz request show ID` 核对。不要换 ID 重试结果不明的写操作。
 - 用 `./pvz close` 结束本局并释放自己的服务，`./pvz session list` 应为空。关闭终端不会自动回收游戏。
-- 同时最多保存 16 份检查点。遇到 `checkpoint_limit`，先用 `./pvz checkpoint list` 核对，再显式释放不再需要的检查点。已记录的分支不会被删除。
+- 已发布的 v0.3.1 仍有旧版 16 份内存检查点限制。开发版 files-v5 使用[持久提交与手动保存](scenarios.md#持久提交与手动保存)，取消此数量限制。使用开发版前检查创建回执中的 durable_commits。
 
 ## 遇到问题
 
@@ -58,4 +58,4 @@ Worker 退出后，可在私有状态目录的 `sessions/<会话 ID>/diagnostics
 
 [场景、SDK 与构建](scenarios.md) · [离线轨迹](trajectory.md) · [架构](https://github.com/pvz-agent-lab/design/blob/main/repos/pvz-api/README.md) · [发行附件与校验值](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.3.1)
 
-会话控制器管理写权限、分支和请求回执。本仓的[在线桥](native/online/README.md)在游戏线程上调用 [AvZ](https://github.com/pvz-agent-lab/AsmVsZombies) 执行操作、精确推进和恢复检查点。Python 发行包为 `pvz-control`，导入名为 `pvz_control`，公开协议为 `pvz-control.v1`。
+会话控制器管理写权限、分支和请求回执。本仓的[在线桥](native/online/README.md)在游戏线程上调用 [AvZ](https://github.com/pvz-agent-lab/AsmVsZombies) 执行操作、精确推进和恢复检查点。开发版的 Python 发行包改名为 `pvz-api`，新代码使用 `from pvz_api import Client`。旧脚本仍可导入 `pvz_control`。公开协议保持 `pvz-control.v1`。安装和升级见[Python 包与版本](scenarios.md#python-包与版本)。

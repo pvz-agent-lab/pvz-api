@@ -52,7 +52,7 @@ func openBackend(cfg config) (*backend, error) {
  CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,fingerprint TEXT,operation TEXT,session_id TEXT,started REAL,ended REAL,status TEXT,response TEXT);
  CREATE TABLE IF NOT EXISTS live(slot INTEGER PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS pending(slot INTEGER PRIMARY KEY,data TEXT);
- UPDATE requests SET status='unknown' WHERE status='running';` + historySchema)
+ UPDATE requests SET status='unknown' WHERE status='running';` + vaultSchema + historySchema)
 	// Fence older daemons before compacting the live cursor. A failed
 	// conversion remains retryable because we accept either live format.
 	if e == nil && !indexed {
@@ -100,6 +100,11 @@ func (b *backend) finish(q, r M) error {
 		return e
 	}
 	defer tx.Rollback()
+	if b.game != nil && b.game.durable() && r["ok"] == true {
+		if err := b.game.publish(tx, q, r); err != nil {
+			return err
+		}
+	}
 	status := "succeeded"
 	if r["ok"] != true {
 		status = "failed"
@@ -227,7 +232,16 @@ func (b *backend) recover() error {
 					return errors.New("unverified opening")
 				}
 			}
-			reply = merge(M{"protocol": protocol, "request_id": q["request_id"], "ok": true}, s.commit(q, receipt, last, true))
+			// A recovered checkout has already executed. On lookup failure
+			// leave the intent and reply intact for recovery after repair.
+			var cp M
+			if q["op"] == "checkout" && receipt["code"] == "ok" {
+				cp, _, e = s.checkpoint(str(asMap(q["params"])["checkpoint"]))
+				if e != nil {
+					return fmt.Errorf("verify pending checkout: %w", e)
+				}
+			}
+			reply = merge(M{"protocol": protocol, "request_id": q["request_id"], "ok": true}, s.commit(q, receipt, last, true, cp))
 		} else if live == nil {
 			return errors.New("could not verify opening receipt")
 		} else {
@@ -300,11 +314,17 @@ func (b *backend) execute(q M) M {
 			}
 			return project(s.W.folder, asMap(entry["receipt"]), num(p["target"]))
 		}
-		if op == "branch.list" {
-			return s.branchPage(id, str(p["cursor"]))
-		}
 		if op == "query.can-plant" {
 			return s.canPlant(p)
+		}
+		if op == "commit.list" || op == "checkpoint.list" && s.durable() {
+			if !s.durable() {
+				return failure("unsupported_worker")
+			}
+			return s.catalog(op == "commit.list", num(p["after"]))
+		}
+		if op == "branch.list" {
+			return s.branchPage(id, str(p["cursor"]))
 		}
 		if readOnly(op) {
 			return s.read(op)
@@ -376,6 +396,9 @@ func (b *backend) execute(q M) M {
 			return failure("session_not_found")
 		}
 		if code := s.auth(q); code != "" {
+			if code == "commit_required" {
+				return merge(failure(code), M{"unsaved": s.Unsaved, "retry": "commit.retry"})
+			}
 			return failure(code)
 		}
 	}
@@ -403,7 +426,7 @@ func (b *backend) execute(q M) M {
 			}
 		} else {
 			b.game = s
-			result = s.commit(q, receipt, row, false)
+			result = s.commit(q, receipt, row, false, nil)
 		}
 	} else {
 		result = s.run(q)

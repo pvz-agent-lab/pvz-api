@@ -281,7 +281,7 @@ func (w *worker) receive(seq int, rid string) (M, M, error) {
 	return r, row, nil
 }
 func (w *worker) ack() {
-	for _, prefix := range []string{"request-", "reply-"} {
+	for _, prefix := range []string{"request-", "reply-", "load-", "save-"} {
 		os.Remove(w.path(prefix + strconv.Itoa(w.Seq)))
 	}
 }
@@ -340,7 +340,7 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 	id, raw, _ := strings.Cut(image, " ")
 	var labels map[string]string
 	if !strings.HasPrefix(id, "sha256:") || json.Unmarshal([]byte(raw), &labels) != nil ||
-		(labels["lab.pvz.runtime"] != "files-v2" && labels["lab.pvz.runtime"] != "files-v3" && labels["lab.pvz.runtime"] != "files-v4") {
+		(labels["lab.pvz.runtime"] != "files-v2" && labels["lab.pvz.runtime"] != "files-v3" && labels["lab.pvz.runtime"] != "files-v4" && labels["lab.pvz.runtime"] != "files-v5") {
 		return nil, nil, errors.New("incompatible worker image")
 	}
 	w.Archive = archiveIdentity{Actual: fmt.Sprintf("%x", h.Sum(nil)), Reference: labels["lab.pvz.archive-sha256"]}
@@ -394,7 +394,7 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 		}
 		return nil, nil, e
 	}
-	if r["code"] != "ok" || !sc.verify(r, row) {
+	if r["code"] != "ok" || (labels["lab.pvz.runtime"] == "files-v5") != (r["durable"] == true) || !sc.verify(r, row) {
 		return nil, nil, errors.New("root rejected: root_mismatch")
 	}
 	return r, row, nil
