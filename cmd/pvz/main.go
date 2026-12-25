@@ -20,7 +20,7 @@ const usage = `pvz ` + version + ` | Linux x86-64 / WSL
   pvz collect ITEM_ID             pvz query can-plant SLOT ROW COL
   pvz plant SLOT ROW COL          pvz shovel-shell ROW COL
   pvz checkpoint capture [--name NAME] | list | release NAME_OR_ID
-  pvz checkout NAME_OR_ID         pvz branch list
+  pvz checkout NAME_OR_ID         pvz branch list [--cursor start|TOKEN]
   pvz session show | list         pvz request show ID
   pvz lease acquire | renew | release
   pvz close                       pvz version
@@ -176,6 +176,11 @@ func run(args []string) M {
 		keys = " game image socket state scenario "
 	case "session.create":
 		keys += "seed scenario save mode deck "
+	case "branch.list":
+		keys += "cursor "
+		if cursor := o["cursor"]; cursor != "" {
+			p["cursor"] = cursor
+		}
 	case "checkpoint.capture":
 		keys += "name "
 	case "observe":

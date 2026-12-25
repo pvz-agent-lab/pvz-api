@@ -82,6 +82,35 @@ with Client() as client:
 
 这是成功路径。遇到 ControlError 时先检查实际边界和请求状态，未知执行结果不能直接重投或自动回退。
 
+## 分支历史分页
+
+`pvz branch list` 及 `Client.request("branch.list", session=sid)` 沿用原有整表语义。完整响应超过 v1 的 2 MiB 帧上限时，新服务返回 `branch_pagination_required`，不会返回截断的成功列表。旧服务不支持分页参数，可能返回 `invalid_params`，请使用配套版本。
+
+从 `pvz branch list --cursor start` 开始，每次把返回的 `next_cursor` 原样传给下一条 `pvz branch list --cursor TOKEN`，没有该字段时结束。每次命令只输出一份 JSON。SDK 可逐页读取或遍历全部引用。
+
+```python
+page = client.branches(sid)
+while True:
+    for branch in page["branches"]:
+        print(branch["branch"], branch["tip"])
+    if "next_cursor" not in page:
+        break
+    page = client.branches(sid, cursor=page["next_cursor"])
+
+# 也可以从头开始一次新的遍历
+for branch in client.iter_branches(sid):
+    print(branch["branch"])
+```
+
+`branch.list` 的可选参数 `cursor` 只在同一会话内使用。第一页固定本次遍历的分支总数，按创建顺序读取。分页期间追加的分支留待下一次遍历，活动分支的 tip 和会话状态以读取该页时为准。每页最多 256 条，按实际 UTF-8 JSON 字节数计算，包含协议、请求号与后续游标。列表读取不推进游戏。无效游标返回 `invalid_cursor`。单条记录或会话头部无法放入一帧时分别返回 `branch_entry_too_large` 或 `branch_header_too_large`，历史读取不完整时返回 `branch_history_unavailable`。
+
+在 Linux 仓库根目录复测，需 Go 和 Python 3。测试只启动临时 Unix socket，使用合成历史，无需 Worker。第二条命令逐页启动独立 CLI 进程并通过 SDK 读取同一批 18,000 条分支。
+
+```sh
+go build -o ./pvz ./cmd/pvz
+PVZ_BRANCH_TEST_BINARY="$PWD/pvz" go test -count=1 ./cmd/pvz -run TestBranch -v
+```
+
 ## 调用者与事件解释
 
 v0.3.1 的 Python 包为 0.2.0。与已发布的 Go 客户端 v0.2.0 所附的 Python 包 0.1.1 相比，本次有不兼容改动。公共控制帧仍使用 `pvz-control.v1`。

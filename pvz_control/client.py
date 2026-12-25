@@ -91,6 +91,20 @@ class Client:
     def shovel_shell(self, session, row, col, *, at, lease, **kw):
         return self.request('commit.shovel-shell',session=session,row=row,col=col,at=at,lease=lease,**kw)
 
+    def branches(self, session, *, cursor="start"):
+        """Read one page. Pass the returned next_cursor to continue."""
+        return self.request('branch.list', session=session, cursor=cursor)
+
+    def iter_branches(self, session):
+        """Yield branch references in creation order, bounded by the first page."""
+        cursor = "start"
+        while True:
+            page = self.branches(session, cursor=cursor)
+            yield from page["branches"]
+            if "next_cursor" not in page:
+                return
+            cursor = page["next_cursor"]
+
     def capture(self, session, *, at, lease, **kw):
         return self.request('checkpoint.capture',session=session,at=at,lease=lease,**kw)
 
