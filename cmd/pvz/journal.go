@@ -303,6 +303,9 @@ func (b *backend) execute(q M) M {
 		if op == "branch.list" {
 			return s.branchPage(id, str(p["cursor"]))
 		}
+		if op == "query.can-plant" {
+			return s.canPlant(p)
+		}
 		if readOnly(op) {
 			return s.read(op)
 		}

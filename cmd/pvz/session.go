@@ -63,25 +63,31 @@ func (s *session) matchNative(status, row M) error {
 }
 
 func (s *session) unavailable() string {
+	_, problem := s.probe(nil)
+	return problem
+}
+
+// A tile query rides the same identity challenge as a read. Only expose
+// its result after verifying the complete native boundary.
+func (s *session) probe(query M) (M, string) {
 	w := &s.W
 	if w.exited || exists(w.path("finished")) {
-		return "worker_exited"
+		return nil, "worker_exited"
 	}
 	if s.Blocked {
-		return "worker_blocked"
+		return nil, "worker_blocked"
 	}
 	if w.Container == "" || w.Instance == "" {
-		return "worker_unverified"
+		return nil, "worker_unverified"
 	}
-	// Dispatch is serialized: the game must be idle at this point.
-	status, row, err := w.challenge(time.Second)
+	status, row, err := w.challenge(time.Second, query)
 	if err != nil {
-		return w.failedProbe(err)
+		return nil, w.failedProbe(err)
 	}
 	if s.matchNative(status, row) != nil {
-		return "worker_unverified"
+		return nil, "worker_unverified"
 	}
-	return ""
+	return status, ""
 }
 
 func (s *session) describe(problem string) M {
@@ -177,6 +183,13 @@ func (s *session) run(q M) M {
 	case "advance":
 		command = "advance"
 		args[0] = num(p["ticks"])
+	case "commit.collect":
+		if s.Root["collect"] != true {
+			return failure("unsupported_worker")
+		}
+		command = "collect"
+		// The private mailbox carries three signed 32-bit words.
+		args[0] = int(int32(num(p["item_id"])))
 	case "commit.plant", "commit.shovel-shell":
 		command = "plant"
 		if op == "commit.shovel-shell" {
@@ -333,6 +346,15 @@ func (s *session) commit(q, r, row M, recovered bool) M {
 		}
 	} else if phase == "fight" {
 		extra = failure(code)
+		if op == "commit.plant" && len(list(row["cards"])) >= num(p["slot"]) && num(p["slot"]) > 0 {
+			card := cardView(row, num(p["slot"]))
+			extra["card"] = card
+			extra["reason"] = card["reason"]
+			if reason, ok := integer(r["plant_reject"]); ok {
+				extra["plant_reject"] = reason
+				extra["reason"] = rejectName(reason)
+			}
+		}
 	}
 	s.tipChanged = tick != oldTick || v != oldV || phase != before["phase"]
 	if e := s.event(q, before, r); e != nil {

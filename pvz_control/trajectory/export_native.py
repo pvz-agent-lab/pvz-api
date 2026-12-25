@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import struct
 
 from ..protocol import digest, snapshot_hash
 from . import Writer
@@ -15,14 +16,13 @@ from . import Writer
 
 _EVENTS = {
     'session.create': 'observe', 'advance': 'advance', 'commit.plant': 'plant',
-    'commit.shovel-shell': 'shovel', 'checkpoint.capture': 'capture',
+    'commit.collect': 'collect', 'commit.shovel-shell': 'shovel', 'checkpoint.capture': 'capture',
     'checkpoint.release': 'release', 'checkout': 'restore',
 }
-_COVERAGE = {'state': ['wave', 'refresh', 'sun', 'cards', 'plants', 'zombies'],
-             'events': []}
 # Only pre-action refusals from the native bridge can be certified as no-ops.
 # Unexpected codes, partial updates and unresolved requests still stop sealing.
 _REFUSALS = {
+    'commit.collect': {'already_collected', 'item_missing', 'unsupported_item'},
     'commit.plant': {'card_unavailable', 'invalid_target', 'unsupported_card', 'invalid_action'},
     'commit.shovel-shell': {'no_pumpkin', 'invalid_action'},
     'checkpoint.capture': {'checkpoint_limit'},
@@ -31,6 +31,10 @@ _REFUSALS = {
 
 def _refused(event):
     return event['native']['code'] in _REFUSALS.get(event['op'], ())
+
+
+def _coord(bits):
+    return struct.unpack('<f', struct.pack('<I', bits))[0]
 
 
 def _project(row):
@@ -44,6 +48,22 @@ def _project(row):
         'zombies': [dict(id=z[0], lane=z[1], type=z[2], hp=z[6], state=z[9],
                          freeze=z[11], slow=z[12]) for z in row['zombies']],
     }
+    for c, card in zip(row['cards'], state['cards']):
+        if len(c) >= 7:
+            card.update(ready=bool(c[4]), usable=bool(c[6]))
+            if c[5] >= 0:
+                card.update(cost=c[5], affordable=row['sun'] >= c[5])
+    for z, zombie in zip(row['zombies'], state['zombies']):
+        if len(z) >= 15:
+            zombie.update(x=_coord(z[3]), armor1_hp=z[7], armor2_hp=z[8],
+                          immobilized=z[13], eating=bool(z[14]))
+    if 'items' in row:
+        state['items'] = [dict(id=i, type=k, x=_coord(x), y=_coord(y), collecting=bool(c))
+                          for i,k,x,y,c in row['items']]
+    if 'grid_items' in row:
+        state['grid_items'] = [dict(id=i, type=k, row=r, col=c, value=v)
+                               for i,k,r,c,v in row['grid_items']]
+        state['mower_count'] = row['mower_count']
     return dict(tick=row['tick'], phase={2:'round_complete', 3:'fight', 4:'lost'}[row['ui']], state=state)
 
 
@@ -133,6 +153,15 @@ def _action(event, before, after):
         raise ValueError('native boundary version mismatch')
     if op == 'advance':
         return {'ticks': params['ticks']}
+    if op == 'commit.collect':
+        item_id = params['item_id']
+        old_items = {v['id']: v for v in before['items']}
+        new_items = {v['id']: v for v in after['items']}
+        target = old_items.get(item_id)
+        if (not target or target['collecting'] or target['type'] not in range(1, 7)
+                or new_items != {**old_items, item_id: dict(target, collecting=True)}):
+            raise ValueError('collection does not match native evidence')
+        return dict(item_id=item_id)
     row, col = params['row'], params['col']
     if op == 'commit.plant':
         slot = params['slot']
@@ -186,7 +215,7 @@ def _export(writer, folder, db, events, names, scenario):
             writer.branch(name)
             tip = writer.append(name, f"s{proof['seq']}", op='root', params={},
                                 frames=frames, receipt=proof)
-        elif op in ('advance', 'commit.plant', 'commit.shovel-shell'):
+        elif op in ('advance', 'commit.plant', 'commit.shovel-shell', 'commit.collect'):
             params = _action(event, state, frames[-1]['state'])
             tip = writer.append(name, f"s{proof['seq']}", op=op, params=params, frames=frames,
                                 executed_ticks=event['native']['executed_ticks'],
@@ -265,9 +294,11 @@ def export_native(folder, path, *, record_id, first=0, last=None, branch_names=N
     if refusals:
         metadata['rejections'] = refusals
     uri = (folder.parent.parent / 'journal.sqlite').resolve().as_uri() + '?mode=ro'
+    first_state = _trace(folder, start)[0]['state']
+    coverage = dict(events=[], state=list(first_state))
     with closing(sqlite3.connect(uri, uri=True)) as db:
         with Writer(path, record_id=record_id, build=build, root=root,
-                    coverage=_COVERAGE, metadata=metadata) as writer:
+                    coverage=coverage, metadata=metadata) as writer:
             _export(writer, folder, db, events, branch_names or {}, profile.get('scenario'))
 
 

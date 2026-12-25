@@ -1,5 +1,27 @@
 # 场景、会话与开发
 
+## 本地候选版的物品与卡片接口
+
+以下要求 0.4.0-dev 和 files-v4 Worker。公开 v0.3.1 安装器仍安装原版接口。
+
+```bash
+./pvz observe
+./pvz query can-plant 10 6 4
+./pvz collect ITEM_ID
+./pvz advance 100
+./pvz observe --brief
+```
+
+用观察到的十进制实例 ID 替换 ITEM_ID。物品类型 1–3 为钱币和钻石，4–6 为普通、小、大阳光。仅支持这六类。拾取按实例执行，收集中的对象标记 collecting。回执成功只表示已开始收集。实际到账时间、额度及上限以游戏后续观察为准。相同请求 ID 的重试遵循原幂等规则。使用新 ID 重复拾取返回 already_collected，已消失或旧实例返回 item_missing。
+
+query.can-plant 返回当前边界、卡槽、can_plant 及原生 plant_reject。查询成功不保证能种。它不需要租约，不推进时间，也不保留落点。实际提交会重新判定。ready 只表示卡槽标志，cost 为当前费用，affordable 比较余额，usable 为引擎可用性。cooldown、insufficient_sun 和 not_on_crater 等原因放在 reason 中，提交失败保留原来的 card_unavailable 或 invalid_target 错误码。旧 Worker 的 readiness_only=true 表示只知道卡槽状态。简报 cd 为剩余时间，同时看 unavailable。
+
+SDK 对应 `client.can_plant(sid, slot, row, col)` 和 `client.collect(sid, item_id, at=boundary, lease=lease)`。完整观察新增 grid_items、mower_count、僵尸 slow、immobilized、eating、armor1_hp 和 armor2_hp。grid_items 的 value 随类型解释，核坑类型 2 的 value 为倒计时。小车为全场活跃数量。回档只恢复引擎与会话边界，策略的波首、已用卡和内部记忆由调用者同步恢复。
+
+从源码构建后可用 `PVZ_BIN="$PWD/pvz" python3 -B tests/pickup.py "$GAME_ZIP" "$proof/pickup"` 复核。proof 应指向 Linux 私有测试目录。设置 PVZ_IMAGE 可指定独立构建的镜像，重连和故障恢复测试也使用该变量。拾取测试在 tick 1038 分别选择同一屏幕像素内的两颗阳光，核对每次只有指定实例进入收集中状态。
+
+使用新 CLI 对旧镜像运行 `PVZ_IMAGE=pvz-worker-wine:0.3.1 python3 -B tests/pickup.py --legacy "$GAME_ZIP" "$proof/legacy"`，核对旧卡片只报告就绪状态、查询和拾取返回 unsupported_worker，随后仍可推进。
+
 ## 输入
 
 `pvz play` 支持 `--scenario FILE` 或直接传入 `--save FILE --mode MODE --deck ID1 … ID10`。前者也可由 PVZ_SCENARIO 提供，游戏包来自 --game 或 GAME_ZIP。每次创建根局面时指定正整数种子（1 到 2147483647）或使用默认 random。按相同请求 ID 重投只产生一个种子。复现需保留场景来源、文件摘要、种子、执行程序与镜像版本。

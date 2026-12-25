@@ -78,7 +78,10 @@ class Game:
 
 def verify(args, root):
     pool = FIXTURES / "pool.json"
-    fog = FIXTURES / "fe-2022.json"
+    fog = args.native or FIXTURES / "fe-2022.json"
+    if args.native:
+        spec = json.loads(fog.read_text())
+        check(spec.get("save") and spec.get("mode") == 14, "expected native fog save")
     invalid = json.loads(pool.read_text())
     invalid["deck"][0] = invalid["deck"][1]
     bad = root / "bad.json"
@@ -92,6 +95,8 @@ def verify(args, root):
         old = a.call("checkpoint", "capture", "--name", "old")["checkpoint"]
         a.close()
         second = b.start(fog)
+        if args.native:
+            check(second["scenario"]["save_sha256"] == spec["sha256"], "wrong native save")
         fresh = a.start(pool)
         check(first["instance_id"] != fresh["instance_id"], "reused game identity")
         a.call("checkout", old, expected_error="checkpoint_missing")
@@ -126,8 +131,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("pvz", "game", "image"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--native", type=Path, help="mode 14 native scenario manifest")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="pvz-isolation-") as tmp:
         verify(args, Path(tmp))
     print(json.dumps({"ok": True, "modes": [13, 14], "parallel_ticks": [13, 27],
-                      "restores": 2, "invalid_deck_rejected": True}))
+                      "restores": 2, "native": bool(args.native), "invalid_deck_rejected": True}))

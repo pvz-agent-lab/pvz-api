@@ -154,12 +154,16 @@ func (w *worker) wait(path string, timeout time.Duration) error {
 }
 func (w *worker) inspect() (M, M, error) {
 	// During recovery a command may still be executing.
-	return w.challenge(60 * time.Second)
+	return w.challenge(60*time.Second, nil)
 }
-func (w *worker) challenge(timeout time.Duration) (M, M, error) {
+func (w *worker) challenge(timeout time.Duration, p M) (M, M, error) {
 	nonce := token()
 	file := w.path("status-" + nonce)
-	if e := atomicFile(w.path("inspect"), []byte(nonce)); e != nil {
+	message := nonce
+	if p != nil {
+		message += fmt.Sprintf(" %d %d %d", num(p["slot"]), num(p["row"]), num(p["col"]))
+	}
+	if e := atomicFile(w.path("inspect"), []byte(message)); e != nil {
 		return nil, nil, e
 	}
 	if e := w.wait(file, timeout); e != nil {
@@ -336,7 +340,7 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 	id, raw, _ := strings.Cut(image, " ")
 	var labels map[string]string
 	if !strings.HasPrefix(id, "sha256:") || json.Unmarshal([]byte(raw), &labels) != nil ||
-		(labels["lab.pvz.runtime"] != "files-v2" && labels["lab.pvz.runtime"] != "files-v3") {
+		(labels["lab.pvz.runtime"] != "files-v2" && labels["lab.pvz.runtime"] != "files-v3" && labels["lab.pvz.runtime"] != "files-v4") {
 		return nil, nil, errors.New("incompatible worker image")
 	}
 	w.Archive = archiveIdentity{Actual: fmt.Sprintf("%x", h.Sum(nil)), Reference: labels["lab.pvz.archive-sha256"]}
@@ -357,7 +361,7 @@ func (w *worker) start(cfg config, seed int, sc *scenario) (M, M, error) {
 	if e = sc.stage(root); e != nil {
 		return nil, nil, e
 	}
-	profile := M{"session_id": w.SID, "worker_id": w.name(), "prefix_id": "prefix-" + w.SID, "seed": seed,
+	profile := M{"runtime": labels["lab.pvz.runtime"], "session_id": w.SID, "worker_id": w.name(), "prefix_id": "prefix-" + w.SID, "seed": seed,
 		"archive_sha256": w.Archive.Actual, "reference_archive_sha256": w.Archive.Reference,
 		"image": id, "avz_revision": labels["lab.pvz.avz"], "binaries": binaries, "profile": "EN-1051/controlled-fight/2", "scenario": sc.identity,
 		"launcher_sha256": binaries["worker.sh"], "fp": "masked-clear-v1", "base": "explicit-only"}

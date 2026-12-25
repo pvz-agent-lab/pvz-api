@@ -79,6 +79,12 @@ class Client:
     def advance(self, session, ticks, *, at, lease, **kw):
         return self.request('advance',session=session,ticks=ticks,at=at,lease=lease,**kw)
 
+    def can_plant(self, session, slot, row, col, **kw):
+        return self.request('query.can-plant', session=session, slot=slot, row=row, col=col, **kw)
+
+    def collect(self, session, item_id, *, at, lease, **kw):
+        return self.request('commit.collect', session=session, item_id=item_id, at=at, lease=lease, **kw)
+
     def plant(self, session, slot, row, col, *, at, lease, **kw):
         return self.request('commit.plant',session=session,slot=slot,row=row,col=col,at=at,lease=lease,**kw)
 

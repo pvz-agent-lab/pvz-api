@@ -18,6 +18,8 @@ def exercise(sock, scenario):
             return r
 
         check(r['scenario']['sha256'] == case['scenario_sha256'], 'wrong opening')
+        if 'cost' in sdk.observe(sid)['observation']['cards'][0]:
+            case['parent_hash'] = case['parent_hash_v4']
         for i, (op, *args) in enumerate(case['prefix']):
             if i % 15 == 0:
                 sdk.request('lease.renew', session=sid, lease=lease, at=r['at'])

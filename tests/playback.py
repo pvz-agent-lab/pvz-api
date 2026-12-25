@@ -16,15 +16,16 @@ def replay(client,route):
     lease=cursor['lease']
     evidence=[]
     try:
+        digest = 'trace_sha256_v4' if 'cost' in client.observe(session)['observation']['cards'][0] else 'trace_sha256'
         for row in data['prefix']+data[route]:
             if row['op'] not in ('advance','commit.plant','commit.shovel-shell'):
                 raise ValueError('unexpected operation')
             cursor=client.request(row['op'],session=session,at=cursor['at'],lease=lease,**row['params'])
-            if (cursor['receipt']['trace_sha256']!=row['trace_sha256'] or
+            if (cursor['receipt']['trace_sha256']!=row[digest] or
                     cursor['boundary']['tick']!=row['tick']):
                 raise AssertionError(f"first divergent segment at {row['step']}, {cursor['at']}")
             evidence.append(dict(step=row['step'],at=cursor['at'],request_id=cursor['request_id'],
-                                 frames=cursor['receipt']['frames'],trace_sha256=row['trace_sha256']))
+                                 frames=cursor['receipt']['frames'],trace_sha256=row[digest]))
         observation=client.observe(session)['observation']
         cores=[p for p in observation['plants'] if p['type'] in (37,41,42)
                and p['hp']>0 and not p['crushed']]
