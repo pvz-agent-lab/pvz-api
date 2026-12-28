@@ -12,6 +12,8 @@ curl -fsSL --retry 3 https://github.com/pvz-agent-lab/pvz-api/releases/download/
 
 看到 `"ok":true` 和 `"version":"0.3.1"` 表示安装完成。安装器只取得 CLI 和 Worker 镜像，校验摘要并复用已有同版安装。游戏和场景由调用者提供。
 
+如需试用 `files-v5`（持久提交、普通铲除、拾取与只读种植查询），可安装预发布版 [v0.4.0-rc.1](https://github.com/pvz-agent-lab/pvz-api/releases/tag/v0.4.0-rc.1)（不覆盖正式版目录）：`curl -fsSL --retry 3 https://github.com/pvz-agent-lab/pvz-api/releases/download/v0.4.0-rc.1/install.sh | bash`。
+
 ## 加载场景
 
 准备原版英文 1.0.0.1051 ZIP 和一个[场景清单](scenarios.md#输入)。如果清单引用原生存档，请保留它的相对路径。把以下两个路径换成实际的 Linux 绝对路径。
