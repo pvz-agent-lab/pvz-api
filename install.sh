@@ -3,11 +3,11 @@
 install_pvz() (
   set -euo pipefail
   umask 077
-  version=0.3.1
+  version=0.4.0-rc.1
   base="https://github.com/pvz-agent-lab/pvz-api/releases/download/v$version"
   image="pvz-worker-wine:$version"
-  image_id=sha256:8349493b2f43a6953a3b6bd10ecfccee57a96cddbd620004fc741a30f93eb491
-  binary=570ce2b5bf65dd3ede670674b03d1b9967b5da3b0f3fe0e7072790fb4218b690
+  image_id=sha256:eac2c969718ca7a8de5ed34a2ad8fe8d030b57c7858eef3fff7d7bb8832f1474
+  binary=29356d1c6c9c01c310cfd23bb4d8be83d054b55403cb62c02212cb85c90ee4d3
   # Accept the previous invocation for existing automation.
   if [[ ${1:-} == --runtime-only ]]; then shift; fi
   dest=${1:-"$HOME/pvz-$version"}
@@ -44,7 +44,7 @@ install_pvz() (
   installed=$(docker image inspect "$image" --format '{{.Id}}' 2>/dev/null || true)
   [[ -z "$installed" || "$installed" == "$image_id" ]] || fail "Docker tag $image belongs to a different image. Nothing overwritten."
   if [[ -z "$installed" || ${PVZ_VERIFY_DOWNLOAD:-0} == 1 ]]; then
-    fetch pvz-worker-wine-linux-amd64.tar.gz d2b922889ab03adeda997cbf287471d3ebdb0fe258243e7fafa25b7c5dfdebdb
+    fetch pvz-worker-wine-linux-amd64.tar.gz 2e45413c13ef2422ed7cd2772ba2a89e036d08d2edfff76faf0832c25efba2be
     docker load -i "$tmp/pvz-worker-wine-linux-amd64.tar.gz" >&2
   fi
   [[ $(docker image inspect "$image" --format '{{.Id}}') == "$image_id" ]] || fail "Worker image verification failed."
