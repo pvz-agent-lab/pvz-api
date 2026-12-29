@@ -2,6 +2,14 @@
 
 从封存记录的一个分支取出有序输入，用相同游戏包、场景与种子重跑。每次执行占用一个隔离的 Wine / Xvfb 容器。默认输出无声 800×600 H.264，20 fps，保留游戏自己的雾、卡槽和界面。录像模块不进入 Go CLI、常规 Worker 镜像或 Python SDK 的发行包。
 
+## 录制边界
+
+AvZ 的 `AFightDraw::Poll` 核对原绘制是否成功、棋盘与 tick 是否保持不变，每次主循环返回都检查浮点环境。以下代码只在 `PVZ_OFFLINE_VIDEO` 构建中启用。
+
+- [replay.h](../native/video/replay.h) 负责在游戏线程切换纤程，继承引擎 CRT 初值，处理等待、重试和超时。获得绘制回执后，录像模式通过 GDI 读取 800×600 客户区。
+- [layers.h](../native/video/layers.h) 在原绘制调用前暂存雾场透明度和选中物品的可见标志，调用返回时立即恢复。显示规则和 EN 1051 的字段偏移只供离线桥使用。
+- [present.inc](../native/video/present.inc) 执行取样计划，记录每次主循环返回和像素复制后的浮点诊断，把帧送入有界队列。由本目录的 Python 进程核验路线、建立时间轴并编码。
+
 ## 复现
 
 以下命令从并列检出 `pvz-api`、`AsmVsZombies`、`fe-liangyi` 的工作区根运行，使用 Bash、Python 3.11+、Docker 和本机已有的 `pvz-worker-wine:0.4.0-rc.1`。AvZ 取本目录 [avz.lock](avz.lock) 第一列指定的版本，构建时校验源码摘要。在线发布继续使用自己的锁。使用自备的可信 EN 1051 游戏包和轨迹。先加载本机私有环境文件，确保 `GAME_ZIP` 可读。将 `RECORDS` 指向输入文件所在目录。构建、计划和输出参数均指定尚不存在的目录。

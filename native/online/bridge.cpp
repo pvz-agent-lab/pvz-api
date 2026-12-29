@@ -3,7 +3,7 @@
 #include "avz_asm.h"
 #include "avz_branch.h"
 #ifdef PVZ_OFFLINE_VIDEO
-#include "avz_capture.h"
+#include "../video/replay.h"
 #endif
 #include "save_check.h"
 #include <array>

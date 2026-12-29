@@ -3,7 +3,7 @@
 set -euo pipefail
 avz=$(realpath "$1")
 api=$(cd "$(dirname "$0")/.." && pwd)
-test -s "$avz/inc/avz_capture.h"
+test -s "$avz/inc/avz_draw.h"
 mkdir -m 700 "$2"
 out=$(realpath "$2")
 docker run --rm --pull=never --network none --cap-drop ALL --security-opt no-new-privileges \
@@ -16,8 +16,11 @@ docker run --rm --pull=never --network none --cap-drop ALL --security-opt no-new
     rev=$(python3 -B /api/video_recorder/check_source.py /repo)
     bash /repo/tools/en1051/build.sh /build "$rev"
     i686-w64-mingw32-g++-posix -std=c++20 -I/repo/inc -DNOMINMAX -O2 -static \
-        /repo/tests/branch/capture_fp.cpp /build/{asm,branch,checkpoint,rng}.o -lgdi32 -o /tmp/fp.exe
+        /repo/tests/branch/capture_fp.cpp /build/{asm,branch,checkpoint,rng}.o -o /tmp/fp.exe
+    i686-w64-mingw32-g++-posix -std=c++20 -I/repo/inc -DNOMINMAX -O2 -static \
+        /api/native/video/test_layers.cpp -o /tmp/layers.exe
     wine /tmp/fp.exe
+    wine /tmp/layers.exe
     wineserver -w
     bash /api/native/video/build.sh
     cd /build

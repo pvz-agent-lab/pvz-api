@@ -1,11 +1,11 @@
 // Offline builds only. One bounded queue inside the disposable worker.
 // The consumer verifies the corresponding state rows independently.
 void live();
-AControlledDraw drawing;
+video::ReplayLoop drawing;
 int videoSerial = 0, plannedSerial = -1, plannedIndex, plannedTick, media = 0;
 FILE* schedule = nullptr;
 bool copyPixels = false;
-AFightDrawOptions layers;
+video::Visibility layers;
 
 void nextPresentation() {
     int read = std::fscanf(schedule, "%d %d %d", &plannedSerial, &plannedIndex, &plannedTick);
@@ -31,7 +31,7 @@ void presentBoundary(int index) {
         require(drawn, "draw_failed");
         if (copyPixels) {
             static unsigned char pixels[800 * 600 * 4];
-            require(AReadFightPixels(tick, pixels), "pixel_copy_failed");
+            require(video::readPixels(tick, pixels), "pixel_copy_failed");
             AFightFpFlags raw{};
             bool ok = AFinishFightFp(raw);
             std::fprintf(fpLog,"copy,%d,%u,%u\n",tick,unsigned(raw.x87),raw.mxcsr);
