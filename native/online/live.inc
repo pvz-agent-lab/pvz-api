@@ -170,6 +170,9 @@ struct LiveFight {
 
     // A response is a sequence of zero or more state rows and one receipt.
     void answer(const char* op, int g, int v, int tick, int x, int y, int z) {
+#ifdef PVZ_OFFLINE_VIDEO
+        videoSerial = serial;
+#endif
         char finalName[96];
         std::snprintf(finalName,sizeof(finalName),"Z:/out/reply-%d",serial);
         FILE* f=trace("Z:/out/reply.tmp");

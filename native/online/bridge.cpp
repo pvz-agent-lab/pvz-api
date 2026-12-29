@@ -2,6 +2,9 @@
 #include <charconv>
 #include "avz_asm.h"
 #include "avz_branch.h"
+#ifdef PVZ_OFFLINE_VIDEO
+#include "avz_capture.h"
+#endif
 #include "save_check.h"
 #include <array>
 #include <bit>
@@ -38,6 +41,9 @@ void require(bool ok, const char* reason) {
 }
 
 #include "scenario.inc"
+#ifdef PVZ_OFFLINE_VIDEO
+#include "../video/present.inc"
+#endif
 
 // At card selection, type flags can include non-displayed types, while
 // preview objects can include extra display models such as the ducky tube.
@@ -88,6 +94,9 @@ void writeChooserTypes(FILE* f) {
 // Save full MT words, not a cursor or a short board digest. Each line is one
 // ordered boundary. Float coordinates use IEEE bits to avoid decimal rounding.
 void record(FILE* f, int n, const char* event, int previousRounds=-1) {
+#ifdef PVZ_OFFLINE_VIDEO
+    presentBoundary(n);
+#endif
     auto* b = AGetMainObject();
     const auto s = AFightSideState::Read();
     require(s.x87Control==0x027f && s.mxcsr==0x1f80,"fp_boundary");
@@ -189,6 +198,9 @@ void startFight() {
     auto* list=trace("Z:/out/waves.bin");
     require(std::fwrite(b->ZombieList(),sizeof(uint32_t),1000,list)==1000 && !std::fclose(list),"wave_io");
 
+#ifdef PVZ_OFFLINE_VIDEO
+    if (startVideo()) return;
+#endif
     live();
 }
 
@@ -255,7 +267,16 @@ extern "C" void __cdecl onlineStep() {
         require(AIsRngLayoutValid(),"rng_layout");
     }
     if(finished)return;
+#ifdef PVZ_OFFLINE_VIDEO
+    if (drawing.Active()) {
+        require(drawing.Resume(), "resume_failed");
+        return;
+    }
+#endif
     update();
+#ifdef PVZ_OFFLINE_VIDEO
+    if (drawing.Active()) return;
+#endif
     if(!finished) AAsm::GameTotalLoop();
 }
 
