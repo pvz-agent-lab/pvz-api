@@ -6,6 +6,36 @@
 
 根回执声明 `durable=true`。游戏线程在建局、成功操作及显式 capture 时生成一份短命的私有快照，将流写到 `save-N`，关闭后再发布该序号的回执。回执的 code 表示游戏结果，snapshot 表示暂存结果。只有控制器完成数据库事务才能返回 checkpoint_saved。DLL 不常驻保存快照集合，inspect 的 handles 为空。控制器核对同一构建、输入、完整性和来源，在发布 restore 请求前原子写入 `load-N`。恢复后核对读回状态与原边界，再公布新代次。确认日志落盘后清理本次请求的临时文件。客户端不能指定流文件路径。使用见[持久提交与手动保存](../../scenarios.md#持久提交与手动保存)。
 
+当前锁定的 AvZ 在私有 PVZ1 补充区的音效所有者列表之后、棋盘流之前增加必需的 `FX01` 和五个小端 uint32（共 24 字节），用于恢复特效池的下一代际。回执 `bytes` 仍是原生棋盘长度，不能用它截断文件。files-v5 的请求、回执和状态行保持原布局，`poolKeys` 仍为七项。新旧构建间禁止互读，旧版静态解析器须先支持 FX01。详见 [AvZ 同构建检查点契约](https://github.com/pvz-agent-lab/AsmVsZombies/blob/6b738a124d4c5bbc66737194d9b9456772f5d749/tools/en1051/checkpoint-1051.md)。
+
+## 跨进程交接回归
+
+使用已授权的 EN 1051 ZIP 和本机预置镜像。运行时固定使用 stock `pvz-worker-wine:0.4.0-rc.1` 的镜像 ID。候选组仅将本地可信套件中校验过的 `libavz.dll` 只读挂入两个一次性容器，不安装或更新镜像。需要 Python 3.10+、Docker 和仓库外的新空目录。以下各条会返回独立结果，请逐条执行。
+
+```bash
+# WSL/Linux，pvz-api 根目录，已加载环境文件，AvZ 仓内已有 6b738a1
+umask 077
+PRIVATE=$(mktemp -d)
+PVZ_NATIVE_OUTPUT="$PRIVATE/kit.tar.gz" bash tools/build_worker.sh ../AsmVsZombies --kit-only
+
+# 单次交接与反例。旧版退出 1，修复版完整快照仍有原始差异时退出 2
+python3 -B tests/native_handoff.py "$GAME_ZIP" "$PRIVATE/old-one" --single 1046
+python3 -B tests/native_handoff.py "$GAME_ZIP" "$PRIVATE/near" --single 1058
+python3 -B tests/native_handoff.py "$GAME_ZIP" "$PRIVATE/new-one" --kit "$PRIVATE/kit.tar.gz" --single 1046
+PVZ_HANDOFF_DIR="$PRIVATE/old-one" python3 -B tests/test_native_handoff.py
+PVZ_HANDOFF_DIR="$PRIVATE/new-one" python3 -B tests/test_native_handoff.py
+
+# 两条连续基准，两个计划各跑正向、互补、同进程 A 与同进程 B
+python3 -B tests/native_handoff.py "$GAME_ZIP" "$PRIVATE/old"
+python3 -B tests/native_handoff.py "$GAME_ZIP" "$PRIVATE/new" --kit "$PRIVATE/kit.tar.gz"
+```
+
+`--single` 从两份新进程开始。A 到 tick 1169，B 到指定 tick，再将 A 的完整快照交给 B 一次，两端各推进 85 步。专项测试核对槽位再利用与过期引用，在旧版 1046 样本失败，在候选 1046 样本通过。旧版 1058 样本仍有特效代际偏移，未触发同一碰撞。
+
+完整运行按 burst/contact 的游戏 seed 1371，从 tick 1 开始每步执行一次 advance 和 capture。先连续运行两份独立基准，再依次运行掩码种子/最大段长 139/49、241/23。每个计划先跑两条互补路线，最后在两个进程内各自按原切点恢复。各路线仅开始时从连续基准取根，此后交接刚产出的完整快照。跨进程路线在最后一步后再交还一次。各个请求独立核对序号、进程、代次、版本、执行步数与回执。每次交接立即重存并比对，动作结果逐步与连续基准比对。全程不需要 Go 服务、数据库、事件采集器或无头端。
+
+`report.json` 分开记录回归结果和完整比较。观察、回执、完整补充区、十二个池的槽位与代际、植物粒子引用或长度发生差异时，回归失败，退出 1。若只剩原始字节差异，完整结果为 `incomparable`，退出 2。仅所有比较逐字节相同才返回 0。运行中断或输入错误没有完整报告。私有目录下的 `snapshots.zip` 含未裁剪的快照，`A/` 和 `B/` 保留原始请求、回执与本机日志。不要上传该目录或向游戏回放外部存档。
+
 ## files-v4 增量
 
 卡槽行前五项保持，末尾追加实际费用和原生可用标志。非战斗阶段费用为 -1。新增 grid_items 和 mower_count。只读 inspect 可在 nonce 后附加槽、行、列，返回原生 plant_reject。普通探测仍只需 nonce。
