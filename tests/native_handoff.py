@@ -15,12 +15,14 @@ import time
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from live import ROOT, check
+from slot_refs import RF, identities as binding_roles
 from pvz_api.scenario import Scenario
 
 
 # Immutable stock 0.4.0-rc.1. For the candidate replace just the DLL, using
 # the matching local kit built by tools/build_worker.sh --kit-only.
 IMAGE = 'sha256:eac2c969718ca7a8de5ed34a2ad8fe8d030b57c7858eef3fff7d7bb8832f1474'
+RC2 = 'sha256:fcd617b708923d46ad5fb257dea2601ca66a29ed195187106afde08ed0e55026'
 STEPS = 1381
 SIDE = struct.Struct('<IIiiHI7I3i9I')
 POOLS = ('zombies', 'plants', 'projectiles', 'items', 'mowers', 'grid', 'systems',
@@ -43,17 +45,17 @@ def candidate(kit, folder):
 
 
 @contextmanager
-def worker(game, scenario, folder, mount):
+def worker(game, scenario, folder, mount, *, image=IMAGE, seed=1371):
     folder.mkdir()
     name = 'handoff-' + secrets.token_hex(12)
     cmd = ['docker', 'run', '--rm', '--pull=never', '--name', name, '--network', 'none',
            '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '256',
            '--user', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp/pvz',
            '-v', f'{game}:/input.zip:ro', '-v', f'{scenario}:/scenario:ro',
-           '-v', f'{folder}:/out', *mount, IMAGE, 'bash', '/worker.sh', '1371']
+           '-v', f'{folder}:/out', *mount, image, 'bash', '/worker.sh', str(seed)]
     with (folder/'log').open('wb') as log, subprocess.Popen(cmd, stdout=log, stderr=log) as proc:
         try:
-            box = Mailbox(proc, folder, bool(mount))
+            box = Mailbox(proc, folder, bool(mount) or image == RC2, bool(mount))
             yield box
             box.send('close')
             check(proc.wait(timeout=30) == 0 and (folder/'finished').read_text().strip()
@@ -65,30 +67,32 @@ def worker(game, scenario, folder, mount):
 
 
 class Mailbox:
-    def __init__(self, proc, folder, extended):
+    def __init__(self, proc, folder, extended, relocated=False):
+        self.relocated = relocated
         self.extended = extended
         self.proc, self.folder = proc, folder
         self.serial, self.generation, self.version, self.tick = 0, 1, 0, 1
         self.instance = None
         self.root = self.receive(0, 'root', 'observe', 1, 0, 1, 0)
 
-    def send(self, op, n=0, parent=None):
+    def send(self, op, n=0, parent=None, *, args=None, expected='ok'):
         self.serial += 1
         token = secrets.token_hex(12)
         if op == 'restore':
             (self.folder/f'load-{self.serial}').write_bytes(parent.blob)
         pending = self.folder/'pending'
-        args = self.serial, op, self.generation, self.version, self.tick, n, 0, 0, token
+        args = (self.serial, op, self.generation, self.version, self.tick,
+                *(args or (n, 0, 0)), token)
         pending.write_text(' '.join(map(str, args)))
         pending.rename(self.folder/f'request-{self.serial}')
         if op == 'restore':
             self.generation += 1
             self.version, self.tick = 0, parent.row['tick']
-        self.version += n
+        self.version += n + int(op in ('plant', 'shovel') and expected == 'ok')
         self.tick += n
-        return self.serial, token, op, self.generation, self.version, self.tick, n
+        return self.serial, token, op, self.generation, self.version, self.tick, n, expected
 
-    def receive(self, seq, token, op, gen, version, tick, n):
+    def receive(self, seq, token, op, gen, version, tick, n, expected='ok'):
         path = self.folder/f'reply-{seq}'
         deadline = time.monotonic() + 100
         while not path.exists():
@@ -102,7 +106,7 @@ class Mailbox:
               and receipt['request_id'] == token and receipt['generation'] == gen
               and receipt['version'] == version and receipt['executed_ticks'] == n
               and receipt['handle'] == (seq if op == 'capture' else 0)
-              and receipt['worker_us'] >= 0 and receipt['code'] == 'ok'
+              and receipt['worker_us'] >= 0 and receipt['code'] == expected
               and not receipt['blocked'] and receipt['ui'] == 3, f'receipt {seq}')
         check(len(lines) == max(n, 1), 'row count')
         for i, line in enumerate(lines):
@@ -110,16 +114,19 @@ class Mailbox:
             check(row['tick'] == tick-len(lines)+i+1 and row['event'] == op
                   and row['n'] == (i+1 if n else 0), f'row {seq}')
         blob = None
-        if op in ('capture', 'observe'):
+        if expected == 'ok' and op in ('capture', 'observe', 'plant', 'shovel'):
             check(receipt['snapshot'] == 'ready', 'save')
             saved = self.folder/f'save-{seq}'
             blob = saved.read_bytes()
             saved.unlink()
             length, owners = struct.unpack_from('<II', blob, 4)
             expected_size = 32 + 624*4 + SIDE.size + owners*9 + (24 if self.extended else 0)
-            check(length == receipt['bytes'] and len(blob) == expected_size + length, 'save size')
             if self.extended:
                 check(blob[expected_size-24:expected_size-20] == b'FX01', 'missing FX01')
+            if self.relocated:
+                check(blob[expected_size:expected_size+4] == b'RF01', 'missing RF01')
+                expected_size += RF.size
+            check(length == receipt['bytes'] and len(blob) == expected_size + length, 'save size')
             if not seq:
                 (self.folder/'root.pvz').write_bytes(blob)
             if op == 'capture':
@@ -131,17 +138,17 @@ class Mailbox:
         # Keep every reply (including transport fields) in the private folder.
         return row, receipt, blob
 
-    def frames(self, count, parent=None):
+    def frames(self, count, parent=None, **boundary):
         if parent:
             yield frame(self.receive(*self.send('restore', parent=parent)),
-                        self.receive(*self.send('capture')))
+                        self.receive(*self.send('capture')), **boundary)
         # Queue a bounded number of requests within a run to avoid polling
         # sleeps. Never queue across a handoff. Validate each individual reply.
         while count:
             size = min(48, count)
             batch = [(self.send('advance', 1), self.send('capture')) for _ in range(size)]
             for step, capture in batch:
-                yield frame(self.receive(*step), self.receive(*capture))
+                yield frame(self.receive(*step), self.receive(*capture), **boundary)
             count -= size
 
 
@@ -153,15 +160,16 @@ class Frame:
     envelope: bytes
     identities: dict
     resolved: tuple
+    bindings: tuple = ()
 
 
-def frame(action, capture):
+def frame(action, capture, *, expected_scene=3, rounds_expected=24):
     row, reply, _ = action
     saved, _, blob = capture
     check(dict(row, event='capture', n=0) == saved, 'capture changed state')
     magic, length, owners, scene, tick, wave, sun, rounds = struct.unpack_from('<4sII5i', blob)
     check(magic == b'PVZ1' and (scene, tick, wave, sun, rounds)
-          == (3, row['tick'], row['wave'], row['sun'], 24), 'boundary')
+          == (expected_scene, row['tick'], row['wave'], row['sun'], rounds_expected), 'boundary')
     mt = struct.unpack_from('<624I', blob, 32)
     side = SIDE.unpack_from(blob, 32+4*624)
     check(''.join(f'{x:08x}' for x in mt) == row['mt']
@@ -171,15 +179,20 @@ def frame(action, capture):
     if blob[pos:pos+4] == b'FX01':
         check(all(0 < k <= 65535 for k in struct.unpack_from('<5I', blob, pos+4)), 'effect keys')
         pos += 24
+    side_end = pos
+    bindings = ()
+    if blob[pos:pos+4] == b'RF01':
+        bindings = binding_roles(blob)
+        pos += RF.size
     check(pos+length == len(blob) and struct.unpack_from('<I', blob, pos)[0] == 0x57b0-0x164,
           'envelope size')
-    envelope = blob[:pos]
+    envelope = blob[:side_end]
     identities, resolved = pool_state(blob, pos)
     # Transport fields are checked against the request above, not against
     # the other process's unrelated sequence, timer or session identity.
     business = {k: v for k, v in reply.items() if k not in
                 ('seq', 'instance', 'request_id', 'worker_us', 'handle', 'generation', 'version')}
-    return Frame(row, business, blob, envelope, identities, resolved)
+    return Frame(row, business, blob, envelope, identities, resolved, bindings)
 
 
 def pool_state(blob, pos):
@@ -217,7 +230,8 @@ class Trial:
         self.compared += 1
         self.loads += int(load)
         prefix = 'readback.' if load else ''
-        self.store.writestr(f'{self.name}/{prefix}{tick}', actual.blob)
+        if self.store is not None:
+            self.store.writestr(f'{self.name}/{prefix}{tick}', actual.blob)
         if expected.blob != actual.blob:
             self.raw += 1
             if self.first_byte is None:
@@ -233,6 +247,7 @@ class Trial:
         for key, left, right in [('length', len(expected.blob), len(actual.blob)),
                                  ('envelope', expected.envelope, actual.envelope),
                                  ('plant_binding', expected.resolved, actual.resolved),
+                                 ('slot_roles', expected.bindings, actual.bindings),
                                  *[('ids.'+k, v, actual.identities[k])
                                    for k, v in expected.identities.items()]]:
             if left != right:
@@ -316,6 +331,7 @@ def main():
     cli.add_argument('game', type=Path)
     cli.add_argument('private', type=Path, help='fresh private directory outside the checkout')
     cli.add_argument('--kit', type=Path, help='trusted local kit, omit to reproduce stock')
+    cli.add_argument('--rc2', action='store_true', help='run on the stock RC2 image')
     cli.add_argument('--single', type=int, metavar='RECEIVER_TICK',
                      help='one restore at 1169 and 85 steps, use 1046 to reproduce the collision')
     args = cli.parse_args()
@@ -329,11 +345,13 @@ def main():
     Scenario(dict(mode=14, start_flags=48, sun=8000, deck=[14, 63, 15, 2, 20, 30, 16, 8, 27, 17],
                   layout=[[r, 9, 42, int(r in (3, 4)), 1] for r in range(1,7)])).write(scenario)
     game = args.game.resolve(strict=True)
-    with worker(game, scenario, folder/'A', mount) as a, worker(game, scenario, folder/'B', mount) as b:
+    image = RC2 if args.rc2 else IMAGE
+    with (worker(game, scenario, folder/'A', mount, image=image) as a,
+          worker(game, scenario, folder/'B', mount, image=image) as b):
         with ZipFile(folder/'snapshots.zip', 'x', ZIP_DEFLATED, compresslevel=1) as store:
             trials = list(exercise([a, b], store, args.single))
     regression, full, code = verdict(trials)
-    report = dict(receiver_tick=args.single, build='kit' if mount else 'stock', trials=trials,
+    report = dict(receiver_tick=args.single, image=image, build='kit' if mount else 'stock', trials=trials,
                   regression=regression, full_snapshot=full)
     text = json.dumps(report, indent=2)
     (folder/'report.json').write_text(text+'\n')
