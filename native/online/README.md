@@ -6,14 +6,54 @@
 
 根回执声明 `durable=true`。游戏线程在建局、成功操作及显式 capture 时生成一份短命的私有快照，将流写到 `save-N`，关闭后再发布该序号的回执。回执的 code 表示游戏结果，snapshot 表示暂存结果。只有控制器完成数据库事务才能返回 checkpoint_saved。DLL 不常驻保存快照集合，inspect 的 handles 为空。控制器核对同一构建、输入、完整性和来源，在发布 restore 请求前原子写入 `load-N`。恢复后核对读回状态与原边界，再公布新代次。确认日志落盘后清理本次请求的临时文件。客户端不能指定流文件路径。使用见[持久提交与手动保存](../../scenarios.md#持久提交与手动保存)。
 
-当前锁定的 AvZ 在私有 PVZ1 补充区的音效所有者列表之后、棋盘流之前增加必需的 `FX01` 和五个小端 uint32（共 24 字节），用于恢复特效池的下一代际。回执 `bytes` 仍是原生棋盘长度，不能用它截断文件。files-v5 的请求、回执和状态行保持原布局，`poolKeys` 仍为七项。新旧构建间禁止互读，旧版静态解析器须先支持 FX01。详见 [AvZ 同构建检查点契约](https://github.com/pvz-agent-lab/AsmVsZombies/blob/6b738a124d4c5bbc66737194d9b9456772f5d749/tools/en1051/checkpoint-1051.md)。
+PVZ1 在音效所有者列表后保存必需的 `FX01` 和五个小端 uint32，共 24 字节，用于恢复特效池的下一代际。
+
+## 同父中局恢复与空槽检验
+
+构建使用 [avz.lock](avz.lock) 中的 AvZ 提交和源码摘要。私有流在 FX01 后新增必需的 RF01 和 112 个小端 uint32，共 452 字节。游戏棋盘长度、files-v5 回执和原生棋盘流布局保持原义。**与发布版 RC2 不互读**。区域中含进程私有的定位数据，禁止上传。格式和字段归属见配套 AvZ 的 `tools/en1051/checkpoint-1051.md`。外层仍应验证整个输入的来源、完整性及构建。
+
+在 WSL/Linux 下使用独立仓库、可信本机输入和一次性目录。准备同级的 pvz-tracecheck `c81297362460d80ed3fa5a4268cc050193d6f359`，仅使用其计划和离线解码器。脚本不需要无头库。普通采集器保留原始差异时退出 2，退出 1 表示失败。下面的函数只为原始不同的实验继续执行复核。
+
+```bash
+set -e
+umask 077
+D=$(mktemp -d)
+export TMPDIR="$D"
+TC=../pvz-tracecheck
+PVZ_NATIVE_OUTPUT="$D/kit.tar.gz" bash tools/build_worker.sh ../AsmVsZombies --kit-only
+record() {
+    local rc=0
+    python3 -B "$@" || rc=$?
+    test "$rc" -eq 0 || test "$rc" -eq 2
+}
+record tests/native_slots.py "$GAME_ZIP" "$TC" "$D/stock-fog"
+record tests/native_slots.py "$GAME_ZIP" "$TC" "$D/stock-pool" --case pool
+for case in fog pool denied prewave early late no-pad no-shell remove; do
+    record tests/native_slots.py "$GAME_ZIP" "$TC" "$D/fix-$case" --case "$case" --kit "$D/kit.tar.gz"
+done
+# 有匹配的 2022 旗私有场景时另执行下列命令。缺失则不得计入十条全覆盖。
+if [[ -n ${SAVE_SPEC:-} ]]; then
+    record tests/native_slots.py "$GAME_ZIP" "$TC" "$D/fix-save" --case save \
+        --save-spec "$SAVE_SPEC" --kit "$D/kit.tar.gz"
+fi
+python3 -B tests/verify_slots.py "$TC" "$D"/{stock-fog,stock-pool,fix-*}/
+bash tests/run_slot_preflight.sh "$D" ../AsmVsZombies
+record tests/native_handoff.py "$GAME_ZIP" "$D/baseline" --rc2
+record tests/native_handoff.py "$GAME_ZIP" "$D/burst" --rc2 --kit "$D/kit.tar.gz"
+record tests/native_handoff.py "$GAME_ZIP" "$D/single" --rc2 --kit "$D/kit.tar.gz" --single 1046
+PYTHONPATH="$TC" PVZ_SLOT_DIR="$D" PVZ_HANDOFF_DIR="$D/single" python3 -B -m unittest discover -s tests -p 'test_*.py'
+# 有 Capstone 5 和 pefile 的宿主机上只读核验 EN 1051 指令和 AvZ 调用点
+python3 -B tests/check_slot_layout.py "$GAME_ZIP" ../AsmVsZombies
+```
+
+每条路径独立生成一份 R。C 连续推进，在父 P 处把同一输入交给 A、B，再对三组配对逐边核查。接收进程启动时的资源表只用于核实进程内身份。每次回读都保留原始文件，按单独验证的 RF01 角色比较，不以两个地址相同作为依据。离线工具按输入语义逐字解析，核验父链及载荷摘要，随后复用 FX01 解析器定位剩余差异。报告的 `binding` 只针对已核验的槽引用，`full` 保留不可比。输出仅供本机可信实验，切勿把测试加载器用作公共导入入口。
 
 ## 跨进程交接回归
 
 使用已授权的 EN 1051 ZIP 和本机预置镜像。运行时固定使用 stock `pvz-worker-wine:0.4.0-rc.1` 的镜像 ID。候选组仅将本地可信套件中校验过的 `libavz.dll` 只读挂入两个一次性容器，不安装或更新镜像。需要 Python 3.10+、Docker 和仓库外的新空目录。以下各条会返回独立结果，请逐条执行。
 
 ```bash
-# WSL/Linux，pvz-api 根目录，已加载环境文件，AvZ 仓内已有 6b738a1
+# WSL/Linux，pvz-api 根目录，已加载环境文件，AvZ 仓内已有 avz.lock 锁定的提交
 umask 077
 PRIVATE=$(mktemp -d)
 PVZ_NATIVE_OUTPUT="$PRIVATE/kit.tar.gz" bash tools/build_worker.sh ../AsmVsZombies --kit-only
