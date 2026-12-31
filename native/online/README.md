@@ -6,6 +6,8 @@
 
 根回执声明 `durable=true`。游戏线程在建局、成功操作及显式 capture 时生成一份短命的私有快照，将流写到 `save-N`，关闭后再发布该序号的回执。回执的 code 表示游戏结果，snapshot 表示暂存结果。只有控制器完成数据库事务才能返回 checkpoint_saved。DLL 不常驻保存快照集合，inspect 的 handles 为空。控制器核对同一构建、输入、完整性和来源，在发布 restore 请求前原子写入 `load-N`。恢复后核对读回状态与原边界，再公布新代次。确认日志落盘后清理本次请求的临时文件。客户端不能指定流文件路径。使用见[持久提交与手动保存](../../scenarios.md#持久提交与手动保存)。
 
+当前锁定的 AvZ 在私有 PVZ1 补充区的音效所有者列表之后、棋盘流之前增加必需的 `FX01` 和五个小端 uint32（共 24 字节），用于恢复特效池的下一代际。回执 `bytes` 仍是原生棋盘长度，不能用它截断文件。files-v5 的请求、回执和状态行保持原布局，`poolKeys` 仍为七项。新旧构建间禁止互读，旧版静态解析器须先支持 FX01。详见 [AvZ 同构建检查点契约](https://github.com/pvz-agent-lab/AsmVsZombies/blob/6b738a124d4c5bbc66737194d9b9456772f5d749/tools/en1051/checkpoint-1051.md)。
+
 ## files-v4 增量
 
 卡槽行前五项保持，末尾追加实际费用和原生可用标志。非战斗阶段费用为 -1。新增 grid_items 和 mower_count。只读 inspect 可在 nonce 后附加槽、行、列，返回原生 plant_reject。普通探测仍只需 nonce。
